@@ -1,0 +1,53 @@
+{
+  "bundle": {
+    "file": "bundle.tar",
+    "sha256": "75842725f2cf61b72e663e652849e3fcb8cbcb3067982f8260f15256389e0df2"
+  },
+  "commit": "60e7c2b15f5640b74cdd66b685c3fd7156ac5038",
+  "dependencies": {},
+  "dirty": false,
+  "entries": {
+    "print": {
+      "api": {
+        "entry": -1,
+        "functions": 2,
+        "modules": [
+          {
+            "exports": [
+              {
+                "name": "printPdf",
+                "type": "(arg0: string, arg1: string) => boolean"
+              }
+            ],
+            "id": "print.ts"
+          }
+        ],
+        "services": [
+          "print"
+        ],
+        "view": -1
+      },
+      "file": "print.zx",
+      "interface": "print.zx.d.ts",
+      "interface_sha256": "7ca5718fbb42bd2591f92361535125459893d7c20be878af1e0d378552843038",
+      "kind": "library",
+      "sha256": "c0b6fa5e5270159a0f6d7f51ab63c474e82321fa718763ba5e4d3066bdacc7e7",
+      "source": "print.ts"
+    }
+  },
+  "format": 1,
+  "hosts": {
+    "files": {
+      "native.c": "278adb06ca31729c1ec818fe82d8bd53533939cd78985e4f0137f7d18bb59776",
+      "service.json": "ccf6d40266241d9a6ef892edd916ee3e66a152e7ec6c0fcb012946bdbfca978a"
+    },
+    "service": "service.json"
+  },
+  "name": "ziran/print",
+  "toolchain": {
+    "commit": "1a059284ec251edfa8d3bcfc162030fd0c67c3d0",
+    "compiler_sha256": "4f0f125970f2e1a364e2ab611c3a9ca18dc7bed4359a3b8c8d39aa0eb25c7edb",
+    "repository": "ziran/tao",
+    "ziran_sha256": "840363c61122ea2f83415205eb6d8d645bb4adc4c9b4e738528b6a0136156308"
+  }
+}
