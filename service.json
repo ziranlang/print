@@ -1,0 +1,4 @@
+{
+  "prepare": "zx_print_prepare",
+  "native": {"sources": ["native.c"], "packages": []}
+}
