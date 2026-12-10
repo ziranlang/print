@@ -1,5 +1,5 @@
 import { parseJson } from "ziran";
-import { service } from "ziran/host";
+import { service } from "ziran";
 
 /*
  * Printing: sends a PDF the app made (an absolute path ending in .pdf) to
