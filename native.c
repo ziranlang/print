@@ -1,20 +1,27 @@
-#include "services.h"
 #include "zx/json.h"
 #include "zx/runtime.h"
 
+#ifdef __EMSCRIPTEN__
+#include "platform/web/service.h"
+
+extern int zx_print_preview(const char *path, const char *title);
+#else
+#include "services.h"
 #include <spawn.h>
+#include <sys/wait.h>
+
+extern char **environ;
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 
 /*
  * Printing: sends a PDF the app made to the system's
  * default printer. On Linux the native `print` service hands it to CUPS
  * with `lp`.
  */
-
-extern char **environ;
 
 static ZxValue field(ZxRuntime *runtime, ZxValue value, const char *name) {
   return value.type == ZX_OBJECT ? zx_get(runtime, value, zx_utf8(runtime, name))
@@ -78,8 +85,13 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
   }
   char *path = text(field(runtime, request, "path"), 4096);
   char *title = text(field(runtime, request, "title"), 200);
-  int printed = 0;
+  const char *reply = "{\"printed\":false}";
   if (path && title && pdf(path)) {
+#ifdef __EMSCRIPTEN__
+    if (zx_print_preview(path, title)) {
+      reply = "{\"printed\":true,\"preview\":true}";
+    }
+#else
     char *arguments[] = {"lp", "-t", title, "--", path, NULL};
     pid_t child;
     posix_spawn_file_actions_t actions;
@@ -87,17 +99,43 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
     posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", 1, 0);
     posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", 1, 0);
     int status;
-    printed = !posix_spawnp(&child, "lp", &actions, NULL, arguments, environ) &&
-              waitpid(child, &status, 0) == child && WIFEXITED(status) &&
-              WEXITSTATUS(status) == 0;
+    if (!posix_spawnp(&child, "lp", &actions, NULL, arguments, environ) &&
+        waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+        WEXITSTATUS(status) == 0) {
+      reply = "{\"printed\":true}";
+    }
     posix_spawn_file_actions_destroy(&actions);
+#endif
   }
   free(path);
   free(title);
-  return zx_utf8(runtime, printed ? "{\"printed\":true}" : "{\"printed\":false}");
+  return zx_utf8(runtime, reply);
 }
+
+#ifdef __EMSCRIPTEN__
+static ptrdiff_t call_web(void *state, ptrdiff_t length, const uint16_t **response) {
+  ZxRuntime *runtime = state;
+  if (length < 0 || length > 32768) {
+    return -1;
+  }
+  uint16_t *request = malloc((length + 1) * sizeof *request);
+  if (!request) {
+    return -1;
+  }
+  zx_web_request_units(0, length, request);
+  ZxValue input = zx_string(runtime, request, length);
+  free(request);
+  ZxValue reply = call(runtime, NULL, input);
+  *response = reply.heap->text;
+  return reply.heap->length;
+}
+#endif
 
 void zx_print_prepare(ZxRuntime *runtime, void *platform) {
   (void)platform;
+#ifdef __EMSCRIPTEN__
+  zx_web_register_service("print", call_web, NULL, runtime);
+#else
   zx_register_service(runtime, "print", call, NULL, NULL);
+#endif
 }

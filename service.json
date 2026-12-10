@@ -1,4 +1,5 @@
 {
   "prepare": "zx_print_prepare",
-  "native": {"sources": ["native.c"], "packages": []}
+  "native": {"sources": ["native.c"], "packages": []},
+  "web": {"sources": ["native.c"], "adapter": "web.js", "register": "zx_print_prepare"}
 }

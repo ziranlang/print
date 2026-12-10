@@ -13,8 +13,21 @@ const submitPdf: (
   path: string,
   title: string
 ) => boolean = native("print.printPdf");
+const requestPdf: (
+  transport: (request: string) => string | undefined,
+  path: string,
+  title: string
+) => "submitted" | "preview" | undefined = native("print.result");
 
-/** True once the printer system accepted the job. */
+/** True if a printer accepted the job or the browser queued a print preview. */
 export function printPdf(path: string, title: string): boolean {
   return submitPdf(host, path, title);
+}
+
+/** Reports a printer submission or a queued browser print preview. */
+export function printPdfResult(
+  path: string,
+  title: string
+): "submitted" | "preview" | undefined {
+  return requestPdf(host, path, title);
 }
