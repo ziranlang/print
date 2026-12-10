@@ -7,7 +7,7 @@
   "source_commit": "8343ff5b62a30af984811ca8d5e7051e59e7622c",
   "source_files": {
     "client.c": "6f86d6b0f80adbe912430feefea903fb472cc8cc494942e4da28f67d7108ab63",
-    "native.c": "278adb06ca31729c1ec818fe82d8bd53533939cd78985e4f0137f7d18bb59776",
+    "native.c": "5ef2598feb68af14ad11e405d38e9a1bfb3798a0e7a8c518977dbdc1df3160b3",
     "native.json": "cfc0de2d00290c2f53d4d184efef103713c6b4a8e39334a79b6aea092ec73928",
     "print.ts": "ec02bdd057847e811e033ff30e1bedb317e1b79b346439da101fc590e8c64fa1",
     "service.json": "ccf6d40266241d9a6ef892edd916ee3e66a152e7ec6c0fcb012946bdbfca978a",
@@ -69,6 +69,15 @@
         "zx-package.json"
       ],
       "scope": "Compared the manifest with the preceding review. The description is the only changed field. All other reviewed source fingerprints matched."
+    },
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Claude-assisted internal review",
+      "source_commit": "8513fa3223df569323092a89b9d0780f556eccbc",
+      "files": [
+        "native.c"
+      ],
+      "scope": "Compared native.c with the preceding reviewed version. The only change is wording in one comment; no code, declaration or behavior changed. All other reviewed source fingerprints matched."
     }
   ]
 }
