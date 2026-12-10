@@ -4,13 +4,14 @@
   "audit_kind": "source-review",
   "reviewer": "Codex-assisted internal review",
   "reviewed_at": "2026-12-10",
-  "source_commit": "8343ff5b62a30af984811ca8d5e7051e59e7622c",
+  "source_commit": "d97ff564995f990e3af51ba0188c6b2f1961bd28",
   "source_files": {
-    "client.c": "6f86d6b0f80adbe912430feefea903fb472cc8cc494942e4da28f67d7108ab63",
-    "native.c": "5ef2598feb68af14ad11e405d38e9a1bfb3798a0e7a8c518977dbdc1df3160b3",
+    "client.c": "346aa143f7dd70a86fe2e087dbcba07c86d74561297ad027aeee30bd0ad0c746",
+    "native.c": "f475733966caaa1cd35c31006bba7939629cc13044cf38720b5ee9d3fd4272ac",
     "native.json": "cfc0de2d00290c2f53d4d184efef103713c6b4a8e39334a79b6aea092ec73928",
-    "print.ts": "ec02bdd057847e811e033ff30e1bedb317e1b79b346439da101fc590e8c64fa1",
-    "service.json": "ccf6d40266241d9a6ef892edd916ee3e66a152e7ec6c0fcb012946bdbfca978a",
+    "print.ts": "1ca7c8724a9224d9a20897ab0e3750eab8e8a0accecb69c2ee9062136cfea0d5",
+    "service.json": "94646e02adb6ea98c3aacffae7cb82d2d096ac069936a75afb49875cb4f98b94",
+    "web.js": "468cbc93a070c6199947ecb5841cb7898a883d4388f50b94c36503aaec37bd7c",
     "zx-package.json": "051918ccba35852eda015483a2c3fe04215ea30edb6f1eacdd2635b30d7ce00a"
   },
   "status": "reviewed-with-findings",
@@ -36,10 +37,22 @@
       ],
       "evidence": "The service checks the PDF header, closes that file, and then gives the path to the printer command. The application directory determines whether the same file is available for submission.",
       "recommendation": "Keep generated print files in an application-owned directory through submission."
+    },
+    {
+      "id": "PRINT-3",
+      "severity": "low",
+      "status": "open",
+      "title": "The browser acknowledges a queued preview",
+      "files": [
+        "web.js",
+        "native.c"
+      ],
+      "evidence": "The browser accepts the preview request before the iframe finishes loading. The browser controls whether preview opens and whether the user prints.",
+      "recommendation": "Report preview and spooler submission as distinct events."
     }
   ],
   "limitations": [
-    "The review covers the client and Linux service invocation. CUPS, printers, spooler policy and PDF parser behavior are separate scopes."
+    "The review covers the client, Linux spooler invocation and Chromium preview adapter. The browser PDF renderer, CUPS policy and physical output are separate scopes."
   ],
   "quantum": {
     "classification": "not-applicable",
@@ -49,17 +62,22 @@
   "references": [
     {
       "title": "Reviewed native service",
-      "url": "https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/native.c",
+      "url": "https://git.waozi.xyz/ziran/print/src/commit/d97ff564995f990e3af51ba0188c6b2f1961bd28/native.c",
       "accessed_at": "2026-12-10"
     },
     {
       "title": "Reviewed typed client",
-      "url": "https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/client.c",
+      "url": "https://git.waozi.xyz/ziran/print/src/commit/d97ff564995f990e3af51ba0188c6b2f1961bd28/client.c",
+      "accessed_at": "2026-12-10"
+    },
+    {
+      "title": "Reviewed browser adapter",
+      "url": "https://git.waozi.xyz/ziran/print/src/commit/d97ff564995f990e3af51ba0188c6b2f1961bd28/web.js",
       "accessed_at": "2026-12-10"
     }
   ],
-  "scope": "The typed client submits a path and title and checks for an explicit boolean acknowledgement. The Linux service verifies a PDF header, passes path and title as separate arguments to lp, and reports the child exit status as acceptance.",
-  "verification": "Local checks covered seven Linux requests using a private lp executable, Lua, seven Chromium protocol cases and both Android ARM builds with a test-only printer service.",
+  "scope": "Linux checks the PDF header and invokes lp with separate arguments. The Chromium adapter requires user activation, loads at most 64 MiB from the WebAssembly filesystem and requests preview. The client distinguishes preview from spooler submission.",
+  "verification": "The current Chromium check exported a real PDF and opened the browser print preview. The previous Linux source review covered seven requests using a private lp executable.",
   "follow_up_reviews": [
     {
       "reviewed_at": "2026-12-10",

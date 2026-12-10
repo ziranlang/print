@@ -1,14 +1,15 @@
 # Print source review
 
-Internal source review dated 2026-12-10 at `8343ff5`.
+Internal source review dated 2026-12-10 at `d97ff56`.
 
-The typed client submits a path and title and checks for an explicit boolean
-acknowledgement. The Linux service verifies a PDF header, passes path and title as
-separate arguments to lp, and reports the child exit status as acceptance.
+The Linux provider checks the PDF header, passes path and title as separate
+arguments to `lp`, and checks the exit status. The browser provider requires
+user activation, loads at most 64 MiB from the WebAssembly filesystem, and opens
+print preview for the PDF in an iframe. The client reports the requested action.
 
-Local checks covered seven Linux requests using a private lp executable, Lua, seven
-Chromium protocol cases and both Android ARM builds with a test-only printer
-service.
+The current Chromium check exported a real PDF and opened the browser print
+preview from a click. The previous Linux source review covered seven requests
+using a private `lp` executable.
 
 ## Open findings
 
@@ -32,13 +33,20 @@ available for submission.
 
 Keep generated print files in an application-owned directory through submission.
 
+### PRINT-3 The browser acknowledges a queued preview
+
+Low severity. `web.js`, `native.c`.
+
+The browser accepts the preview request before the iframe finishes loading. The
+browser controls whether the preview opens and whether the user prints.
+
+Report preview and spooler submission as distinct events.
+
 ## Scope limits
 
-The review covers the client and Linux service invocation. CUPS, printers, spooler
-policy and PDF parser behavior are separate scopes.
+The review covers the client, Linux spooler invocation and Chromium preview
+adapter. The browser PDF renderer, CUPS policy and physical output are separate
+scopes.
 
-[Native service source](https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/native.c)
-[Typed client source](https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/client.c)
-
-The manifest follow-up at `fd9fc4f146c1` verified the description edit.
-All other manifest fields and reviewed source fingerprints matched.
+[Native service source](https://git.waozi.xyz/ziran/print/src/commit/d97ff564995f990e3af51ba0188c6b2f1961bd28/native.c)
+[Browser adapter](https://git.waozi.xyz/ziran/print/src/commit/d97ff564995f990e3af51ba0188c6b2f1961bd28/web.js)
