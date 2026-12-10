@@ -11,7 +11,7 @@
     "native.json": "cfc0de2d00290c2f53d4d184efef103713c6b4a8e39334a79b6aea092ec73928",
     "print.ts": "ec02bdd057847e811e033ff30e1bedb317e1b79b346439da101fc590e8c64fa1",
     "service.json": "ccf6d40266241d9a6ef892edd916ee3e66a152e7ec6c0fcb012946bdbfca978a",
-    "zx-package.json": "5736c066368920f4aca01555f5ad9d6469e38e2395cb0570b3cb88abcc5df0dc"
+    "zx-package.json": "051918ccba35852eda015483a2c3fe04215ea30edb6f1eacdd2635b30d7ce00a"
   },
   "status": "reviewed-with-findings",
   "findings": [
@@ -59,5 +59,16 @@
     }
   ],
   "scope": "The typed client submits a path and title and checks for an explicit boolean acknowledgement. The Linux service verifies a PDF header, passes path and title as separate arguments to lp, and reports the child exit status as acceptance.",
-  "verification": "Local checks covered seven Linux requests using a private lp executable, Lua, seven Chromium protocol cases and both Android ARM builds with a test-only printer service."
+  "verification": "Local checks covered seven Linux requests using a private lp executable, Lua, seven Chromium protocol cases and both Android ARM builds with a test-only printer service.",
+  "follow_up_reviews": [
+    {
+      "reviewed_at": "2026-12-10",
+      "reviewer": "Codex-assisted internal review",
+      "source_commit": "fd9fc4f146c1bec8d3419c59dc9466f2850d502c",
+      "files": [
+        "zx-package.json"
+      ],
+      "scope": "Compared the manifest with the preceding review. The description is the only changed field. All other reviewed source fingerprints matched."
+    }
+  ]
 }

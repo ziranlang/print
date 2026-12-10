@@ -39,3 +39,6 @@ policy and PDF parser behavior are separate scopes.
 
 [Native service source](https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/native.c)
 [Typed client source](https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/client.c)
+
+The manifest follow-up at `fd9fc4f146c1` verified the description edit.
+All other manifest fields and reviewed source fingerprints matched.
