@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "module": "print",
+  "audit_kind": "source-review",
+  "reviewer": "Codex-assisted internal review",
+  "reviewed_at": "2026-12-10",
+  "source_commit": "8343ff5b62a30af984811ca8d5e7051e59e7622c",
+  "source_files": {
+    "client.c": "6f86d6b0f80adbe912430feefea903fb472cc8cc494942e4da28f67d7108ab63",
+    "native.c": "278adb06ca31729c1ec818fe82d8bd53533939cd78985e4f0137f7d18bb59776",
+    "native.json": "cfc0de2d00290c2f53d4d184efef103713c6b4a8e39334a79b6aea092ec73928",
+    "print.ts": "ec02bdd057847e811e033ff30e1bedb317e1b79b346439da101fc590e8c64fa1",
+    "service.json": "ccf6d40266241d9a6ef892edd916ee3e66a152e7ec6c0fcb012946bdbfca978a",
+    "zx-package.json": "5736c066368920f4aca01555f5ad9d6469e38e2395cb0570b3cb88abcc5df0dc"
+  },
+  "status": "reviewed-with-findings",
+  "findings": [
+    {
+      "id": "PRINT-1",
+      "severity": "medium",
+      "status": "open",
+      "title": "Print submission trusts the executable environment",
+      "files": [
+        "native.c"
+      ],
+      "evidence": "The service launches lp through posix_spawnp with the embedding process environment. The program selected depends on the configured executable search path.",
+      "recommendation": "Use an application process environment with the expected printer command and trusted executable search directories."
+    },
+    {
+      "id": "PRINT-2",
+      "severity": "low",
+      "status": "open",
+      "title": "Validation and spooler use refer to the file by path",
+      "files": [
+        "native.c"
+      ],
+      "evidence": "The service checks the PDF header, closes that file, and then gives the path to the printer command. The application directory determines whether the same file is available for submission.",
+      "recommendation": "Keep generated print files in an application-owned directory through submission."
+    }
+  ],
+  "limitations": [
+    "The review covers the client and Linux service invocation. CUPS, printers, spooler policy and PDF parser behavior are separate scopes."
+  ],
+  "quantum": {
+    "classification": "not-applicable",
+    "algorithms": [],
+    "notes": "This scope handles application data and provider calls."
+  },
+  "references": [
+    {
+      "title": "Reviewed native service",
+      "url": "https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/native.c",
+      "accessed_at": "2026-12-10"
+    },
+    {
+      "title": "Reviewed typed client",
+      "url": "https://git.waozi.xyz/ziran/print/src/commit/8343ff5b62a30af984811ca8d5e7051e59e7622c/client.c",
+      "accessed_at": "2026-12-10"
+    }
+  ],
+  "scope": "The typed client submits a path and title and checks for an explicit boolean acknowledgement. The Linux service verifies a PDF header, passes path and title as separate arguments to lp, and reports the child exit status as acceptance.",
+  "verification": "Local checks covered seven Linux requests using a private lp executable, Lua, seven Chromium protocol cases and both Android ARM builds with a test-only printer service."
+}
