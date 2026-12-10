@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/print",
-  "description": "Printing for Tao applications: a PDF to the system printer.",
+  "description": "Send a PDF to the system printer.",
   "entries": {"print": {"source": "print.ts", "kind": "library"}},
   "dependencies": {},
   "hosts": {

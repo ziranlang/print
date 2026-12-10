@@ -1,6 +1,6 @@
 # Print
 
-Printing for Tao applications. `printPdf(path, title)` sends a PDF the app
+Printing for Ziran applications. `printPdf(path, title)` sends a PDF the app
 made to the system's default printer and returns whether the printer system
 accepted the job:
 
