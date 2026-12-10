@@ -9,7 +9,7 @@
 #include <sys/wait.h>
 
 /*
- * Printing for Tao applications: sends a PDF the app made to the system's
+ * Printing: sends a PDF the app made to the system's
  * default printer. On Linux the native `print` service hands it to CUPS
  * with `lp`.
  */
