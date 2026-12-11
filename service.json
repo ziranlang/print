@@ -1,5 +1,5 @@
 {
   "prepare": "zx_print_prepare",
-  "native": {"sources": ["native.c"], "packages": []},
-  "web": {"sources": ["native.c"], "adapter": "web.js", "register": "zx_print_prepare"}
+  "native": {"sources": ["native.c", "book.c"], "packages": ["cairo-pdf", "cairo-ft", "freetype2", "gdk-pixbuf-2.0", "libavif"]},
+  "web": {"sources": ["native.c", "book.c"], "adapter": "web.js", "register": "zx_print_prepare"}
 }

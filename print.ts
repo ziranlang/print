@@ -1,3 +1,4 @@
+import type { Resource } from "ziran";
 import { native, service } from "ziran";
 
 /*
@@ -18,6 +19,40 @@ const requestPdf: (
   path: string,
   title: string
 ) => "submitted" | "preview" | undefined = native("print.result");
+
+export interface BookLayer {
+  picture: Resource;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BookPage {
+  picture?: Resource;
+  caption: string;
+  /** Fraction of the image height occupied by the illustration. */
+  crop?: number;
+  layers?: BookLayer[];
+  /** Start a chapter on a right-hand page for duplex binding. */
+  rightHand?: boolean;
+}
+
+const exportBook: (
+  transport: (request: string) => string | undefined,
+  pages: BookPage[],
+  title: string,
+  font: Resource
+) => string | undefined = native("print.exportBook");
+
+/** Creates an A4 PDF with binding margins and editable, Unicode captions. */
+export function exportBookPdf(
+  pages: BookPage[],
+  title: string,
+  font: Resource
+): string | undefined {
+  return exportBook(host, pages, title, font);
+}
 
 /** True if a printer accepted the job or the browser queued a print preview. */
 export function printPdf(path: string, title: string): boolean {

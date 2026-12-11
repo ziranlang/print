@@ -38,8 +38,27 @@ static ZxValue print_result(ZxRuntime *r, ZxValue self, const ZxValue *args,
   return request_print(r, args, count);
 }
 
+static ZxValue export_book(ZxRuntime *r, ZxValue self, const ZxValue *args,
+                           size_t count) {
+  (void)self;
+  if (count != 4) {
+    return zx_void();
+  }
+  ZxValue keys[] = {zx_utf8(r, "op"), zx_utf8(r, "pages"), zx_utf8(r, "title"),
+                    zx_utf8(r, "font")};
+  ZxValue values[] = {zx_utf8(r, "book"), args[1], args[2], args[3]};
+  ZxValue wire = zx_json_stringify(r, zx_object(r, keys, values, 4));
+  ZxValue reply = zx_call(r, args[0], &wire, 1);
+  if (reply.type != ZX_STRING) {
+    return zx_void();
+  }
+  ZxValue result = zx_get(r, zx_json_parse(r, reply, 1), zx_utf8(r, "value"));
+  return zx_get(r, result, zx_utf8(r, "path"));
+}
+
 void zx_print_register(ZxRuntime *r, void *platform) {
   (void)platform;
   zx_register_native(r, "print.printPdf", print_pdf);
   zx_register_native(r, "print.result", print_result);
+  zx_register_native(r, "print.exportBook", export_book);
 }

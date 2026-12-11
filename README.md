@@ -14,3 +14,12 @@ The path must be absolute, end in `.pdf` and hold a PDF; the title may not
 contain control characters. On Linux the native `print` service hands the
 file to CUPS with `lp -t TITLE -- PATH`, so it prints wherever the desktop's
 default printer is. Browser and Android hosts are not implemented yet.
+
+`exportBookPdf(pages, title, font)` creates a native A4 PDF from image resources
+and Unicode captions, using the supplied OpenType/TrueType font resource.
+Images keep their aspect ratio. Pages have alternating binding margins and
+continuous folios; `rightHand` starts a chapter on an odd page. Optional image
+layers use coordinates in the base illustration's pixels, and `crop` clips a
+painted caption panel from the base image. The returned temporary PDF can be
+passed to `printPdfResult`. An unsupported host or a failed image/font export
+returns `undefined`; it never substitutes an incomplete document.
