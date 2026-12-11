@@ -1,4 +1,0 @@
-{
-  "register": "zx_print_register",
-  "sources": ["client.c"]
-}

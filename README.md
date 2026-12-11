@@ -13,7 +13,9 @@ const sent = printPdf("/home/me/.local/share/ziran/app/exports/page.pdf", "My pa
 The path must be absolute, end in `.pdf` and hold a PDF; the title may not
 contain control characters. On Linux the native `print` service hands the
 file to CUPS with `lp -t TITLE -- PATH`, so it prints wherever the desktop's
-default printer is. Browser and Android hosts are not implemented yet.
+default printer is. The browser service can queue a PDF print preview during
+user activation. Android has no print service. The portable C99 client uses
+the same request format across hosts.
 
 `exportBookPdf(pages, title, font)` creates a native A4 PDF from image resources
 and Unicode captions, using the supplied OpenType/TrueType font resource.

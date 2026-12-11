@@ -1,5 +1,6 @@
 import type { Resource } from "ziran";
-import { native, service } from "ziran";
+import { service } from "ziran";
+import { print_export_book, print_pdf, print_pdf_result } from "./client.c";
 
 /*
  * Printing: sends a PDF the app made (an absolute path ending in .pdf) to
@@ -9,16 +10,6 @@ import { native, service } from "ziran";
  */
 
 const host = service("print");
-const submitPdf: (
-  transport: (request: string) => string | undefined,
-  path: string,
-  title: string
-) => boolean = native("print.printPdf");
-const requestPdf: (
-  transport: (request: string) => string | undefined,
-  path: string,
-  title: string
-) => "submitted" | "preview" | undefined = native("print.result");
 
 export interface BookLayer {
   picture: Resource;
@@ -38,25 +29,18 @@ export interface BookPage {
   rightHand?: boolean;
 }
 
-const exportBook: (
-  transport: (request: string) => string | undefined,
-  pages: BookPage[],
-  title: string,
-  font: Resource
-) => string | undefined = native("print.exportBook");
-
 /** Creates an A4 PDF with binding margins and editable, Unicode captions. */
 export function exportBookPdf(
   pages: BookPage[],
   title: string,
   font: Resource
 ): string | undefined {
-  return exportBook(host, pages, title, font);
+  return print_export_book(host, pages, title, font) as string | undefined;
 }
 
 /** True if a printer accepted the job or the browser queued a print preview. */
 export function printPdf(path: string, title: string): boolean {
-  return submitPdf(host, path, title);
+  return print_pdf(host, path, title) as boolean;
 }
 
 /** Reports a printer submission or a queued browser print preview. */
@@ -64,5 +48,5 @@ export function printPdfResult(
   path: string,
   title: string
 ): "submitted" | "preview" | undefined {
-  return requestPdf(host, path, title);
+  return print_pdf_result(host, path, title) as "submitted" | "preview" | undefined;
 }

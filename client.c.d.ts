@@ -1,0 +1,16 @@
+type Transport = (request: string) => string | undefined;
+
+export function print_pdf(transport: Transport, path: string, title: string): unknown;
+
+export function print_pdf_result(
+  transport: Transport,
+  path: string,
+  title: string
+): unknown;
+
+export function print_export_book(
+  transport: Transport,
+  pages: unknown,
+  title: string,
+  font: unknown
+): unknown;

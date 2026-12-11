@@ -1,64 +1,54 @@
-#include "zx/json.h"
+#include <ziran_value.h>
 
-static ZxValue request_print(ZxRuntime *r, const ZxValue *args, size_t count) {
-  if (count != 3) {
-    return zx_void();
-  }
-  ZxValue keys[] = {zx_utf8(r, "op"), zx_utf8(r, "path"), zx_utf8(r, "title")};
-  ZxValue values[] = {zx_utf8(r, "print"), zx_lua_text(r, args[1]),
-                      zx_lua_text(r, args[2])};
-  ZxValue wire = zx_json_stringify(r, zx_object(r, keys, values, 3));
-  ZxValue reply = zx_call(r, args[0], &wire, 1);
-  if (reply.type != ZX_STRING) {
-    return zx_void();
-  }
-  ZxValue parsed = zx_json_parse(r, reply, 1);
-  ZxValue value = zx_get(r, parsed, zx_utf8(r, "value"));
-  if (value.type != ZX_OBJECT && value.type != ZX_ARRAY) {
-    return zx_void();
-  }
-  ZxValue printed = zx_get(r, value, zx_utf8(r, "printed"));
-  if (printed.type != ZX_BOOLEAN || !printed.number) {
-    return zx_void();
-  }
-  ZxValue preview = zx_get(r, value, zx_utf8(r, "preview"));
-  return zx_utf8(r, preview.type == ZX_BOOLEAN && preview.number ? "preview"
-                                                                 : "submitted");
+static zx_value print_request(const char *op) {
+  zx_value body = zxv_object();
+  zxv_set(body, zxv_string("op"), zxv_string(op));
+  return body;
 }
 
-static ZxValue print_pdf(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                         size_t count) {
-  (void)self;
-  return zx_boolean(request_print(r, args, count).type == ZX_STRING);
+static zx_value send_request(zx_value transport, zx_value body) {
+  return zxv_call1(transport, zxv_json_stringify(body));
 }
 
-static ZxValue print_result(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                            size_t count) {
-  (void)self;
-  return request_print(r, args, count);
+static zx_value parse_reply(zx_value reply) {
+  return zxv_get(zxv_json_parse_safe(reply), zxv_string("value"));
 }
 
-static ZxValue export_book(ZxRuntime *r, ZxValue self, const ZxValue *args,
-                           size_t count) {
-  (void)self;
-  if (count != 4) {
-    return zx_void();
+zx_value print_pdf_result(zx_value transport, zx_value path, zx_value title) {
+  zx_value body = print_request("print");
+  zxv_set(body, zxv_string("path"), path);
+  zxv_set(body, zxv_string("title"), title);
+  zx_value reply = send_request(transport, body);
+  if (!zxv_is_string(reply)) {
+    return zxv_undefined();
   }
-  ZxValue keys[] = {zx_utf8(r, "op"), zx_utf8(r, "pages"), zx_utf8(r, "title"),
-                    zx_utf8(r, "font")};
-  ZxValue values[] = {zx_utf8(r, "book"), args[1], args[2], args[3]};
-  ZxValue wire = zx_json_stringify(r, zx_object(r, keys, values, 4));
-  ZxValue reply = zx_call(r, args[0], &wire, 1);
-  if (reply.type != ZX_STRING) {
-    return zx_void();
+  zx_value result = parse_reply(reply);
+  if (zxv_equal(result, zxv_null()) ||
+      !zxv_equal(zxv_typeof(result), zxv_string("object"))) {
+    return zxv_undefined();
   }
-  ZxValue result = zx_get(r, zx_json_parse(r, reply, 1), zx_utf8(r, "value"));
-  return zx_get(r, result, zx_utf8(r, "path"));
+  zx_value yes = zxv_boolean(1);
+  if (!zxv_equal(zxv_get(result, zxv_string("printed")), yes)) {
+    return zxv_undefined();
+  }
+  return zxv_equal(zxv_get(result, zxv_string("preview")), yes)
+             ? zxv_string("preview")
+             : zxv_string("submitted");
 }
 
-void zx_print_register(ZxRuntime *r, void *platform) {
-  (void)platform;
-  zx_register_native(r, "print.printPdf", print_pdf);
-  zx_register_native(r, "print.result", print_result);
-  zx_register_native(r, "print.exportBook", export_book);
+zx_value print_pdf(zx_value transport, zx_value path, zx_value title) {
+  return zxv_boolean(zxv_is_string(print_pdf_result(transport, path, title)));
+}
+
+zx_value print_export_book(zx_value transport, zx_value pages, zx_value title,
+                           zx_value font) {
+  zx_value body = print_request("book");
+  zxv_set(body, zxv_string("pages"), pages);
+  zxv_set(body, zxv_string("title"), title);
+  zxv_set(body, zxv_string("font"), font);
+  zx_value reply = send_request(transport, body);
+  if (!zxv_is_string(reply)) {
+    return zxv_undefined();
+  }
+  return zxv_get(parse_reply(reply), zxv_string("path"));
 }
