@@ -182,7 +182,7 @@ static int caption(cairo_t *draw, const char *text, double x, double y, double w
         space = end;
       }
     }
-    if (text[end] && text[end] != '\n' && space) {
+    if (text[fit] && text[fit] != '\n' && space) {
       fit = space;
     }
     if (!fit && *text != '\n') {
@@ -193,7 +193,14 @@ static int caption(cairo_t *draw, const char *text, double x, double y, double w
       return 0;
     }
     if (paint) {
-      char *line = strndup(text, fit);
+      size_t ink = fit;
+      while (ink && text[ink - 1] == ' ') {
+        ink--;
+      }
+      char *line = strndup(text, ink);
+      if (!line) {
+        return 0;
+      }
       cairo_text_extents_t extents;
       cairo_text_extents(draw, line, &extents);
       cairo_move_to(draw, x + (width - extents.x_advance) / 2, y + lines * size * 1.4);
@@ -208,7 +215,7 @@ static int caption(cairo_t *draw, const char *text, double x, double y, double w
       text++;
     }
   }
-  return 1;
+  return lines ? lines : 1;
 }
 
 static int flag(ZxRuntime *r, ZxValue object, const char *name) {
@@ -218,7 +225,7 @@ static int flag(ZxRuntime *r, ZxValue object, const char *name) {
 
 typedef struct {
   double width, height, page_width, page_height;
-  int booklet, landscape, staples, preview, bound;
+  int booklet, landscape, staples, preview, bound, turns;
 } Layout;
 
 static Layout layout_for(ZxRuntime *r, ZxValue request) {
@@ -233,45 +240,162 @@ static Layout layout_for(ZxRuntime *r, ZxValue request) {
             paper.heap->text[0] == 'A' && paper.heap->text[1] == '5';
     result.landscape = flag(r, layout, "landscape");
     result.booklet = small && flag(r, layout, "booklet");
+    if (result.booklet) {
+      result.turns = (int)fmod(fabs(number(r, layout, "turns", 0)), 4);
+      result.landscape = 0;
+    }
     result.staples = result.booklet && flag(r, layout, "staples");
   }
   const double mm = 72.0 / 25.4;
-  int wide = result.booklet ? !result.landscape : result.landscape;
+  int wide = result.booklet || result.landscape;
   double short_edge = (small && !result.booklet ? 148 : 210) * mm;
   double long_edge = (small && !result.booklet ? 210 : 297) * mm;
   result.width = wide ? long_edge : short_edge;
   result.height = wide ? short_edge : long_edge;
-  result.page_width = result.width / (result.booklet && wide ? 2 : 1);
-  result.page_height = result.height / (result.booklet && !wide ? 2 : 1);
+  result.page_width = result.width / (result.booklet ? 2 : 1);
+  result.page_height = result.height;
+  if (result.turns % 2) {
+    double edge = result.width;
+    result.width = result.height;
+    result.height = edge;
+  }
   return result;
 }
 
-/* Clip each leaf independently. A portrait booklet folds down the vertical
- * center of a landscape sheet. A landscape booklet folds across the short edge. */
-static void guides(cairo_t *draw, const Layout *layout) {
-  cairo_save(draw);
-  double half = layout->width / 2, length = layout->height;
-  if (layout->landscape) {
-    cairo_translate(draw, layout->width, 0);
+/* Use one sheet transform, so neither line breaks nor image crops change. */
+static void sheet_turn(cairo_t *draw, const Layout *layout) {
+  const double width = 2 * layout->page_width, height = layout->page_height;
+  for (int n = 0; n < layout->turns; n++) {
+    cairo_translate(draw, (layout->turns - n) % 2 ? height : width, 0);
     cairo_rotate(draw, 1.5707963267948966);
-    half = layout->height / 2;
-    length = layout->width;
   }
-  cairo_set_source_rgb(draw, 0.22, 0.22, 0.22);
-  cairo_set_line_width(draw, 0.65);
+}
+
+static void guides(cairo_t *draw, const Layout *layout) {
+  double half = layout->page_width, length = layout->page_height;
+  cairo_save(draw);
+  double pattern[] = {3, 4};
+  cairo_set_dash(draw, pattern, 2, 0);
+  cairo_set_source_rgba(draw, 0.25, 0.28, 0.23, .55);
+  cairo_set_line_width(draw, .55);
   cairo_move_to(draw, half, 0);
-  cairo_line_to(draw, half, 12);
-  cairo_move_to(draw, half, length - 12);
   cairo_line_to(draw, half, length);
-  for (int n = 1; n <= 3; n += 2) {
-    double y = length * n / 4;
-    cairo_move_to(draw, half - 5, y);
-    cairo_line_to(draw, half + 5, y);
-    cairo_move_to(draw, half, y - 6);
-    cairo_line_to(draw, half, y + 6);
-  }
   cairo_stroke(draw);
+  cairo_set_dash(draw, NULL, 0, 0);
+  if (layout->staples) {
+    for (int i = 0; i < 2; i++) {
+      cairo_set_source_rgb(draw, 1 - i, 1 - i, 1 - i);
+      cairo_set_line_width(draw, i ? .9 : 2);
+      for (int n = 1; n <= 3; n += 2) {
+        double y = length * n / 4;
+        cairo_move_to(draw, half - 5, y);
+        cairo_line_to(draw, half + 5, y);
+        cairo_move_to(draw, half, y - 6);
+        cairo_line_to(draw, half, y + 6);
+      }
+      cairo_stroke(draw);
+    }
+  }
   cairo_restore(draw);
+}
+
+/* Two fine rules and a sprig on the axis of each leaf. */
+static void sprig(cairo_t *cr, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_set_source_rgb(cr, .66, .48, .24);
+  cairo_set_line_width(cr, .65);
+  for (int i = -1; i <= 1; i += 2) {
+    cairo_move_to(cr, 16 * i, 0);
+    cairo_line_to(cr, 58 * i, 0);
+  }
+  cairo_stroke(cr);
+  cairo_set_source_rgb(cr, .15, .34, .26);
+  for (int i = -1; i <= 1; i++) {
+    cairo_save(cr);
+    cairo_rotate(cr, i * 1.08);
+    cairo_move_to(cr, 0, 3);
+    cairo_curve_to(cr, -4, 0, -2.5, -4, 0, -7);
+    cairo_curve_to(cr, 2.5, -4, 4, 0, 0, 3);
+    cairo_fill(cr);
+    cairo_restore(cr);
+  }
+  cairo_restore(cr);
+}
+
+static double text_height(cairo_t *draw, const char *str, double width, double size) {
+  return caption(draw, str, 0, 0, width, 100000, size, 0) * size * 1.4;
+}
+
+/* Keep type clear of the fold. Balance the last line without changing leading. */
+static void set_block(cairo_t *draw, const char *str, double width, double y,
+                      double size, double span) {
+  double height = text_height(draw, str, span, size);
+  if (height > size * 1.5 && !strchr(str, '\n')) {
+    while (span > width * .62 && text_height(draw, str, span - 5, size) <= height) {
+      span -= 5;
+    }
+  }
+  caption(draw, str, (width - span) / 2, y - size * .34, span, height + 1, size, 1);
+}
+
+static int book_text(cairo_t *draw, char *text, double width, double height,
+                     double bottom, int folio, int chapter) {
+  const double span = width * .856;
+  const int cover = folio == 1 && !chapter && bottom > 0;
+  char *heading = NULL;
+  if (chapter || cover) {
+    heading = text;
+    char *line = strchr(text, '\n');
+    if (line) {
+      *line = 0;
+      text = line + 1;
+    } else {
+      text += strlen(text);
+    }
+  }
+  double title = cover ? 32 : 23, size = bottom > 0 ? 19 : 16;
+  double available = height - bottom - 65;
+  double header, body;
+  for (;;) {
+    header = heading ? text_height(draw, heading, span, title) : 0;
+    body = *text ? text_height(draw, text, span, size) : 0;
+    if (header + body + (header && body ? 10 : 0) <= available - 27) {
+      break;
+    }
+    if (size <= 8) {
+      return 0;
+    }
+    size -= .5;
+    title -= .5;
+  }
+  double y =
+      bottom + (available - header - body - (header && body ? 10 : 0) - 27) * .48 + 12;
+  sprig(draw, width / 2, y + 5);
+  y += 27;
+  if (heading) {
+    cairo_set_source_rgb(draw, .10, .29, .22);
+    set_block(draw, heading, width, y, title, span);
+    y += header + 10;
+  }
+  cairo_set_source_rgb(draw, .16, .14, .11);
+  if (*text) {
+    set_block(draw, text, width, y, size, span);
+  }
+  if (!cover) {
+    char digits[24];
+    snprintf(digits, sizeof digits, "%d", folio);
+    cairo_set_source_rgb(draw, .16, .32, .25);
+    set_block(draw, digits, width, height - 36, 11, span);
+    cairo_set_source_rgb(draw, .66, .48, .24);
+    cairo_set_line_width(draw, .55);
+    for (int d = -1; d <= 1; d += 2) {
+      cairo_move_to(draw, width / 2 + 17 * d, height - 28);
+      cairo_line_to(draw, width / 2 + 35 * d, height - 28);
+    }
+    cairo_stroke(draw);
+  }
+  return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
 }
 
 static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
@@ -300,7 +424,9 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
     double pw = cairo_image_surface_get_width(picture);
     double ph = cairo_image_surface_get_height(picture) * crop;
     double box = 530;
-    if (!layout->bound) {
+    if (layout->booklet) {
+      box = height * .71;
+    } else if (!layout->bound) {
       /* Only the lines actually needed for text reduce the painting area. */
       double lines = 1;
       while (lines < 7 &&
@@ -330,6 +456,11 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
       }
     }
   } else if (base.type != ZX_VOID) {
+    goto done;
+  }
+  if (layout->booklet) {
+    ok =
+        book_text(draw, text, width, height, bottom, folio, flag(r, page, "rightHand"));
     goto done;
   }
   cairo_set_source_rgb(draw, 0.22, 0.19, 0.15);
@@ -440,11 +571,26 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
     }
     cairo_set_source_rgb(draw, 1, 1, 1);
     cairo_paint(draw);
+    cairo_save(draw);
+    sheet_turn(draw, &layout);
     for (int j = 0; ok && j < slots; j++) {
       ZxValue page = pages.heap->items[i + j];
       cairo_save(draw);
-      cairo_translate(draw, layout.landscape ? 0 : j * layout.page_width,
-                      layout.landscape ? j * layout.page_height : 0);
+      cairo_translate(draw, j * layout.page_width, 0);
+      if (layout.booklet && !layout.preview && flag(r, page, "rightHand")) {
+        ZxValue caption_value = field(r, page, "caption");
+        if (caption_value.type == ZX_STRING) {
+          char *heading = zx_to_utf8(r, caption_value);
+          if (heading) {
+            heading[strcspn(heading, "\n")] = 0;
+            char destination[48];
+            snprintf(destination, sizeof destination, "page=%zu", i / slots + 1);
+            cairo_pdf_surface_add_outline(pdf, CAIRO_PDF_OUTLINE_ROOT, heading,
+                                          destination, 0);
+            free(heading);
+          }
+        }
+      }
       cairo_rectangle(draw, 0, 0, layout.page_width, layout.page_height);
       cairo_clip(draw);
       double label = number(r, page, "folio", folio);
@@ -453,9 +599,10 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
       cairo_restore(draw);
       folio++;
     }
-    if (layout.staples) {
+    if (layout.booklet) {
       guides(draw, &layout);
     }
+    cairo_restore(draw);
     if (!layout.preview) {
       cairo_show_page(draw);
     }

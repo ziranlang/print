@@ -38,6 +38,8 @@ export interface BookLayout {
   landscape: boolean;
   booklet: boolean;
   staples: boolean;
+  /** Clockwise quarter turns of the complete imposed sheet. */
+  turns?: number;
 }
 
 /** The original three-argument call preserves the bound A4 edition. */

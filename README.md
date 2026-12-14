@@ -29,9 +29,13 @@ returns `undefined`; it never substitutes an incomplete document.
 ## Page setup and preview
 
 Pass a `BookLayout` as the fourth argument to `exportBookPdf` to lay out pages
-without binding margins. `paper` selects `"A4"` or `"A5"`. `landscape` rotates
-the leaf. Set `booklet` for a pair of A5 leaves on each A4 side. `staples`
-adds two small crosses and fold ticks along the center of a booklet sheet.
+without binding margins. `paper` selects `"A4"` or `"A5"`. For single pages, `landscape` sets the leaf orientation.
+Set `booklet` with `paper: "A5"` for two upright A5 pages on each landscape A4
+side with a dashed center line. In this mode `turns` rotates the complete sheet
+clockwise by zero to three quarter turns, preserving the typesetting and artwork.
+`staples` adds two small crosses and fold ticks along the center. For a chapter
+opener, set `rightHand` and put the title on the first line of `caption`. The
+PDF outline links that title to the physical sheet containing the chapter.
 
 With an explicit layout the caller supplies the final print order, including
 any blank leaves (`{ blank: true, caption: "" }`) and logical `folio` labels.
