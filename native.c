@@ -98,7 +98,26 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
       reply = "{\"printed\":true,\"preview\":true}";
     }
 #else
-    char *arguments[] = {"lp", "-t", title, "--", path, NULL};
+    char *arguments[14] = {"lp", "-t", title};
+    size_t count = 3;
+    ZxValue layout = field(runtime, request, "layout");
+    if (layout.type == ZX_OBJECT) {
+      ZxValue paper = field(runtime, layout, "paper");
+      ZxValue pair = field(runtime, layout, "booklet");
+      int small = paper.type == ZX_STRING && paper.heap->length == 2 &&
+                  paper.heap->text[0] == 'A' && paper.heap->text[1] == '5';
+      int booklet = small && pair.type == ZX_BOOLEAN && pair.number;
+      arguments[count++] = "-o";
+      arguments[count++] = small && !booklet ? "media=A5" : "media=A4";
+      arguments[count++] = "-o";
+      arguments[count++] = "print-scaling=none";
+      if (booklet) {
+        arguments[count++] = "-o";
+        arguments[count++] = "sides=two-sided-short-edge";
+      }
+    }
+    arguments[count++] = "--";
+    arguments[count++] = path;
     pid_t child;
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);

@@ -27,15 +27,42 @@ export interface BookPage {
   layers?: BookLayer[];
   /** Start a chapter on a right-hand page for duplex binding. */
   rightHand?: boolean;
+  /** Optional logical page label for a prearranged print run. */
+  folio?: number;
+  blank?: boolean;
 }
 
-/** Creates an A4 PDF with binding margins and editable, Unicode captions. */
+/** A booklet arranges two A5 leaves per A4 side. Pages are supplied in print order. */
+export interface BookLayout {
+  paper: "A4" | "A5";
+  landscape: boolean;
+  booklet: boolean;
+  staples: boolean;
+}
+
+/** The original three-argument call preserves the bound A4 edition. */
 export function exportBookPdf(
   pages: BookPage[],
   title: string,
-  font: Resource
+  font: Resource,
+  layout?: BookLayout
 ): string | undefined {
-  return print_export_book(host, pages, title, font) as string | undefined;
+  return print_export_book(host, pages, title, font, layout, false) as
+    string | undefined;
+}
+
+/** Rasterize only one physical side through the PDF painter, without creating a PDF. */
+export function previewBookSide(
+  pages: BookPage[],
+  font: Resource,
+  layout: BookLayout
+): Resource | undefined {
+  return print_export_book(host, pages, "", font, layout, true) as Resource | undefined;
+}
+
+/** Print at actual size. Booklet backs turn over the short edge of the sheet. */
+export function printBookPdf(path: string, title: string, layout: BookLayout): boolean {
+  return print_pdf_result(host, path, title, layout) === "submitted";
 }
 
 /** True if a printer accepted the job or the browser queued a print preview. */
@@ -48,5 +75,6 @@ export function printPdfResult(
   path: string,
   title: string
 ): "submitted" | "preview" | undefined {
-  return print_pdf_result(host, path, title) as "submitted" | "preview" | undefined;
+  return print_pdf_result(host, path, title, undefined) as
+    "submitted" | "preview" | undefined;
 }

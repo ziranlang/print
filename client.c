@@ -14,8 +14,10 @@ static zx_value parse_reply(zx_value reply) {
   return zxv_get(zxv_json_parse_safe(reply), zxv_string("value"));
 }
 
-zx_value print_pdf_result(zx_value transport, zx_value path, zx_value title) {
+zx_value print_pdf_result(zx_value transport, zx_value path, zx_value title,
+                          zx_value layout) {
   zx_value body = print_request("print");
+  zxv_set(body, zxv_string("layout"), layout);
   zxv_set(body, zxv_string("path"), path);
   zxv_set(body, zxv_string("title"), title);
   zx_value reply = send_request(transport, body);
@@ -37,12 +39,15 @@ zx_value print_pdf_result(zx_value transport, zx_value path, zx_value title) {
 }
 
 zx_value print_pdf(zx_value transport, zx_value path, zx_value title) {
-  return zxv_boolean(zxv_is_string(print_pdf_result(transport, path, title)));
+  return zxv_boolean(
+      zxv_is_string(print_pdf_result(transport, path, title, zxv_undefined())));
 }
 
 zx_value print_export_book(zx_value transport, zx_value pages, zx_value title,
-                           zx_value font) {
+                           zx_value font, zx_value layout, zx_value preview) {
   zx_value body = print_request("book");
+  zxv_set(body, zxv_string("layout"), layout);
+  zxv_set(body, zxv_string("preview"), preview);
   zxv_set(body, zxv_string("pages"), pages);
   zxv_set(body, zxv_string("title"), title);
   zxv_set(body, zxv_string("font"), font);
@@ -50,5 +55,6 @@ zx_value print_export_book(zx_value transport, zx_value pages, zx_value title,
   if (!zxv_is_string(reply)) {
     return zxv_undefined();
   }
-  return zxv_get(parse_reply(reply), zxv_string("path"));
+  return zxv_get(parse_reply(reply),
+                 zxv_string(zxv_equal(preview, zxv_boolean(1)) ? "image" : "path"));
 }

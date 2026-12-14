@@ -38,7 +38,7 @@ static const ZxResource *resource(ZxRuntime *r, ZxValue value) {
              : NULL;
 }
 
-static cairo_surface_t *image(const ZxResource *source) {
+static cairo_surface_t *image(const ZxResource *source, int embed) {
   if (!source || !source->length) {
     return NULL;
   }
@@ -101,7 +101,7 @@ done:;
         }
       }
       cairo_surface_mark_dirty(surface);
-      if (opaque) {
+      if (opaque && embed) {
         GdkPixbuf *rgb_image =
             gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, width, height);
         if (rgb_image) {
@@ -211,58 +211,166 @@ static int caption(cairo_t *draw, const char *text, double x, double y, double w
   return 1;
 }
 
-static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio) {
-  const double width = 595.276, height = 841.890;
-  double left = folio % 2 ? 54 : 36, span = width - 90;
-  cairo_set_source_rgb(draw, 1, 1, 1);
-  cairo_paint(draw);
-  cairo_surface_t *picture = image(resource(r, field(r, page, "picture")));
-  double bottom = 72;
+static int flag(ZxRuntime *r, ZxValue object, const char *name) {
+  ZxValue value = field(r, object, name);
+  return value.type == ZX_BOOLEAN && value.number;
+}
+
+typedef struct {
+  double width, height, page_width, page_height;
+  int booklet, landscape, staples, preview, bound;
+} Layout;
+
+static Layout layout_for(ZxRuntime *r, ZxValue request) {
+  ZxValue layout = field(r, request, "layout");
+  Layout result = {0};
+  result.bound = layout.type != ZX_OBJECT;
+  result.preview = flag(r, request, "preview");
+  int small = 0;
+  if (!result.bound) {
+    ZxValue paper = field(r, layout, "paper");
+    small = paper.type == ZX_STRING && paper.heap->length == 2 &&
+            paper.heap->text[0] == 'A' && paper.heap->text[1] == '5';
+    result.landscape = flag(r, layout, "landscape");
+    result.booklet = small && flag(r, layout, "booklet");
+    result.staples = result.booklet && flag(r, layout, "staples");
+  }
+  const double mm = 72.0 / 25.4;
+  int wide = result.booklet ? !result.landscape : result.landscape;
+  double short_edge = (small && !result.booklet ? 148 : 210) * mm;
+  double long_edge = (small && !result.booklet ? 210 : 297) * mm;
+  result.width = wide ? long_edge : short_edge;
+  result.height = wide ? short_edge : long_edge;
+  result.page_width = result.width / (result.booklet && wide ? 2 : 1);
+  result.page_height = result.height / (result.booklet && !wide ? 2 : 1);
+  return result;
+}
+
+/* Clip each leaf independently. A portrait booklet folds down the vertical
+ * center of a landscape sheet. A landscape booklet folds across the short edge. */
+static void guides(cairo_t *draw, const Layout *layout) {
+  cairo_save(draw);
+  double half = layout->width / 2, length = layout->height;
+  if (layout->landscape) {
+    cairo_translate(draw, layout->width, 0);
+    cairo_rotate(draw, 1.5707963267948966);
+    half = layout->height / 2;
+    length = layout->width;
+  }
+  cairo_set_source_rgb(draw, 0.22, 0.22, 0.22);
+  cairo_set_line_width(draw, 0.65);
+  cairo_move_to(draw, half, 0);
+  cairo_line_to(draw, half, 12);
+  cairo_move_to(draw, half, length - 12);
+  cairo_line_to(draw, half, length);
+  for (int n = 1; n <= 3; n += 2) {
+    double y = length * n / 4;
+    cairo_move_to(draw, half - 5, y);
+    cairo_line_to(draw, half + 5, y);
+    cairo_move_to(draw, half, y - 6);
+    cairo_line_to(draw, half, y + 6);
+  }
+  cairo_stroke(draw);
+  cairo_restore(draw);
+}
+
+static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
+                       const Layout *layout) {
+  if (flag(r, page, "blank")) {
+    return 1;
+  }
+  double width = layout->page_width, height = layout->page_height;
+  double left = layout->bound ? (folio % 2 ? 54 : 36) : 0;
+  double span = layout->bound ? width - 90 : width;
+  double top = layout->bound ? 48 : 0;
+  double bottom = layout->bound ? 72 : 0;
+  double footer = layout->bound ? 90 : 21;
+  double gap = layout->bound ? 12 : 0;
+  ZxValue value = field(r, page, "caption");
+  char *text = value.type == ZX_STRING ? zx_to_utf8(r, value) : NULL;
+  if (!text) {
+    return 0;
+  }
+  int ok = 0;
+  ZxValue base = field(r, page, "picture");
+  cairo_surface_t *picture = image(resource(r, base), !layout->preview);
+  double size = layout->bound ? 20 : fmin(width, height) / 26;
   if (picture) {
     double crop = fmax(0.01, fmin(1, number(r, page, "crop", 1)));
     double pw = cairo_image_surface_get_width(picture);
     double ph = cairo_image_surface_get_height(picture) * crop;
-    double scale = fmin(span / pw, 530 / ph);
+    double box = 530;
+    if (!layout->bound) {
+      /* Only the lines actually needed for text reduce the painting area. */
+      double lines = 1;
+      while (lines < 7 &&
+             !caption(draw, text, 0, 0, span, lines * size * 1.4, size, 0)) {
+        lines++;
+      }
+      box = fmax(height * .48, height - footer - lines * size * 1.4 - 2);
+    }
+    double scale = fmin(span / pw, box / ph);
     double x = left + (span - pw * scale) / 2;
-    bottom = 48 + ph * scale;
-    draw_image(draw, picture, x, 48, pw * scale, ph * scale);
+    bottom = top + ph * scale;
+    draw_image(draw, picture, x, top, pw * scale, ph * scale);
     cairo_surface_destroy(picture);
     ZxValue layers = field(r, page, "layers");
     if (layers.type == ZX_ARRAY) {
       for (size_t i = 0; i < layers.heap->length; i++) {
         ZxValue layer = layers.heap->items[i];
-        picture = image(resource(r, field(r, layer, "picture")));
+        picture = image(resource(r, field(r, layer, "picture")), !layout->preview);
         if (!picture) {
-          return 0;
+          goto done;
         }
         draw_image(draw, picture, x + number(r, layer, "x", 0) * scale,
-                   48 + number(r, layer, "y", 0) * scale,
+                   top + number(r, layer, "y", 0) * scale,
                    number(r, layer, "width", 0) * scale,
                    number(r, layer, "height", 0) * scale);
         cairo_surface_destroy(picture);
       }
     }
-  } else if (field(r, page, "picture").type != ZX_VOID) {
-    return 0;
+  } else if (base.type != ZX_VOID) {
+    goto done;
   }
-  ZxValue value = field(r, page, "caption");
-  char *text = value.type == ZX_STRING ? zx_to_utf8(r, value) : NULL;
   cairo_set_source_rgb(draw, 0.22, 0.19, 0.15);
-  double size = 20;
-  while (text && size >= 10 &&
-         !caption(draw, text, left, bottom + 12, span, height - bottom - 90, size, 0)) {
+  double available = height - bottom - footer;
+  while (size >= 7 &&
+         !caption(draw, text, left, bottom + gap, span, available, size, 0)) {
     size--;
   }
-  int ok = !text || (size >= 10 && caption(draw, text, left, bottom + 12, span,
-                                           height - bottom - 90, size, 1));
-  free(text);
+  ok = size >= 7 && caption(draw, text, left, bottom + gap, span, available, size, 1);
   char number_text[24];
   snprintf(number_text, sizeof number_text, "%d", folio);
   cairo_set_font_size(draw, 10);
-  cairo_move_to(draw, width / 2 - 4, height - 28);
+  cairo_text_extents_t extents;
+  cairo_text_extents(draw, number_text, &extents);
+  cairo_move_to(draw, (width - extents.x_advance) / 2,
+                height - (layout->bound ? 28 : 4));
   cairo_show_text(draw, number_text);
-  cairo_show_page(draw);
+done:
+  free(text);
   return ok && cairo_status(draw) == CAIRO_STATUS_SUCCESS;
+}
+
+static cairo_status_t append_png(void *data, const unsigned char *bytes,
+                                 unsigned length) {
+  g_byte_array_append(data, bytes, length);
+  return CAIRO_STATUS_SUCCESS;
+}
+
+static ZxValue snapshot(ZxRuntime *r, cairo_surface_t *surface) {
+  GByteArray *png = g_byte_array_new();
+  if (cairo_surface_write_to_png_stream(surface, append_png, png) !=
+      CAIRO_STATUS_SUCCESS) {
+    g_byte_array_free(png, TRUE);
+    return zx_void();
+  }
+  size_t size = png->len;
+  unsigned char *bytes = g_byte_array_free(png, FALSE);
+  uint32_t id = zx_resource_append(r, "image/png", bytes, size);
+  ZxValue keys[] = {zx_utf8(r, "__ziranResource"), zx_utf8(r, "mime")};
+  ZxValue values[] = {zx_number(id), zx_utf8(r, "image/png")};
+  return zx_object(r, keys, values, 2);
 }
 #endif
 
@@ -277,6 +385,12 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
       !font) {
     return zx_utf8(r, "{\"error\":\"book\"}");
   }
+  Layout layout = layout_for(r, request);
+  int slots = layout.booklet ? 2 : 1;
+  if ((layout.preview && pages.heap->length != (size_t)slots) ||
+      (layout.booklet && pages.heap->length % 2 != 0)) {
+    return zx_utf8(r, "{}");
+  }
   FT_Library library = NULL;
   FT_Face face = NULL;
   if (FT_Init_FreeType(&library) ||
@@ -287,34 +401,68 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
     return zx_utf8(r, "{\"error\":\"font\"}");
   }
   char path[] = "/tmp/ziran-book-XXXXXX.pdf";
-  int file = mkstemps(path, 4);
-  if (file < 0) {
+  int file = layout.preview ? -1 : mkstemps(path, 4);
+  if (!layout.preview && file < 0) {
     FT_Done_Face(face);
     FT_Done_FreeType(library);
     return zx_utf8(r, "{\"error\":\"file\"}");
   }
-  close(file);
+  if (file >= 0) {
+    close(file);
+  }
   cairo_font_face_t *typeface = cairo_ft_font_face_create_for_ft_face(face, 0);
-  cairo_surface_t *pdf = cairo_pdf_surface_create(path, 595.276, 841.890);
+  double zoom = 1024 / fmax(layout.width, layout.height);
+  cairo_surface_t *pdf =
+      layout.preview ? cairo_image_surface_create(CAIRO_FORMAT_RGB24,
+                                                  (int)ceil(layout.width * zoom),
+                                                  (int)ceil(layout.height * zoom))
+                     : cairo_pdf_surface_create(path, layout.width, layout.height);
   cairo_t *draw = cairo_create(pdf);
   cairo_set_font_face(draw, typeface);
   ZxValue title = field(r, request, "title");
   char *name = title.type == ZX_STRING ? zx_to_utf8(r, title) : NULL;
-  if (name) {
+  if (name && !layout.preview) {
     cairo_pdf_surface_set_metadata(pdf, CAIRO_PDF_METADATA_TITLE, name);
   }
   free(name);
+  cairo_font_options_t *options = cairo_font_options_create();
+  cairo_font_options_set_hint_metrics(options, CAIRO_HINT_METRICS_OFF);
+  cairo_set_font_options(draw, options);
+  cairo_font_options_destroy(options);
+  if (layout.preview) {
+    cairo_scale(draw, zoom, zoom);
+  }
   int ok = 1, folio = 1;
-  for (size_t i = 0; ok && i < pages.heap->length; i++) {
-    ZxValue page = pages.heap->items[i];
-    ZxValue right = field(r, page, "rightHand");
-    if (right.type == ZX_BOOLEAN && right.number && folio % 2 == 0) {
+  for (size_t i = 0; ok && i < pages.heap->length; i += slots) {
+    if (layout.bound && flag(r, pages.heap->items[i], "rightHand") && folio % 2 == 0) {
       cairo_show_page(draw);
       folio++;
     }
-    ok = render_page(r, draw, page, folio++);
+    cairo_set_source_rgb(draw, 1, 1, 1);
+    cairo_paint(draw);
+    for (int j = 0; ok && j < slots; j++) {
+      ZxValue page = pages.heap->items[i + j];
+      cairo_save(draw);
+      cairo_translate(draw, layout.landscape ? 0 : j * layout.page_width,
+                      layout.landscape ? j * layout.page_height : 0);
+      cairo_rectangle(draw, 0, 0, layout.page_width, layout.page_height);
+      cairo_clip(draw);
+      double label = number(r, page, "folio", folio);
+      ok = label >= 1 && label <= 100000 &&
+           render_page(r, draw, page, (int)label, &layout);
+      cairo_restore(draw);
+      folio++;
+    }
+    if (layout.staples) {
+      guides(draw, &layout);
+    }
+    if (!layout.preview) {
+      cairo_show_page(draw);
+    }
   }
+  ok = ok && cairo_status(draw) == CAIRO_STATUS_SUCCESS;
   cairo_destroy(draw);
+  ZxValue result = ok && layout.preview ? snapshot(r, pdf) : zx_void();
   cairo_surface_finish(pdf);
   ok = ok && cairo_surface_status(pdf) == CAIRO_STATUS_SUCCESS;
   cairo_surface_destroy(pdf);
@@ -322,10 +470,13 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
   FT_Done_Face(face);
   FT_Done_FreeType(library);
   if (!ok) {
-    unlink(path);
+    if (!layout.preview) {
+      unlink(path);
+    }
     return zx_utf8(r, "{\"error\":\"render\"}");
   }
-  ZxValue key = zx_utf8(r, "path"), value = zx_utf8(r, path);
+  ZxValue key = zx_utf8(r, layout.preview ? "image" : "path"),
+          value = layout.preview ? result : zx_utf8(r, path);
   return zx_json_stringify(r, zx_object(r, &key, &value, 1));
 #endif
 }

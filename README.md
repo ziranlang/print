@@ -25,3 +25,20 @@ layers use coordinates in the base illustration's pixels, and `crop` clips a
 painted caption panel from the base image. The returned temporary PDF can be
 passed to `printPdfResult`. An unsupported host or a failed image/font export
 returns `undefined`; it never substitutes an incomplete document.
+
+## Page setup and preview
+
+Pass a `BookLayout` as the fourth argument to `exportBookPdf` to lay out pages
+without binding margins. `paper` selects `"A4"` or `"A5"`. `landscape` rotates
+the leaf. Set `booklet` for a pair of A5 leaves on each A4 side. `staples`
+adds two small crosses and fold ticks along the center of a booklet sheet.
+
+With an explicit layout the caller supplies the final print order, including
+any blank leaves (`{ blank: true, caption: "" }`) and logical `folio` labels.
+For example, an eight-page booklet uses the pairs 8/1, 2/7, 6/3 and 4/5.
+`previewBookSide(pages, font, layout)` takes just one side (one leaf or two
+booklet leaves) and returns a PNG resource drawn by the same C99 renderer.
+No PDF or print job is created by previewing. `printBookPdf(path, title,
+layout)` submits a prepared PDF at actual size to the default Linux printer
+and requests short-edge duplex for booklets. The printer must support the
+selected paper and finishing options.
