@@ -609,7 +609,10 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
   ZxValue base = field(r, page, "picture");
   cairo_surface_t *picture = image(resource(r, base), !layout->preview);
   const int chapter = flag(r, page, "rightHand");
-  const int cover = folio == 1 && !chapter && picture;
+  const ZxValue cover_override = field(r, page, "cover");
+  const int cover = cover_override.type == ZX_BOOLEAN
+                        ? cover_override.number != 0
+                        : folio == 1 && !chapter && picture;
   const int hide_folio = flag(r, page, "hideFolio");
   const char *heading = NULL;
   const char *body = text;

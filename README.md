@@ -40,6 +40,8 @@ For illustrated booklets, put each translation on its own line. The renderer
 reserves space for wrapped captions and keeps chapter headings with their prose.
 Set `hideFolio: true` on an unnumbered leaf such as a back cover. Its position
 and binding margin stay the same.
+Set `cover: true` for cover typography, or `cover: false` on an illustrated
+first body leaf. When omitted, the existing first-page cover detection applies.
 
 With an explicit layout the caller supplies the final print order, including
 any blank leaves (`{ blank: true, caption: "" }`) and logical `folio` labels.
@@ -50,6 +52,12 @@ No PDF or print job is created by previewing. `printBookPdf(path, title,
 layout)` submits a prepared PDF at actual size to the default Linux printer
 and requests short-edge duplex for booklets. The printer must support the
 selected paper and finishing options.
+For separate cover/front/back passes, set `simplex: true` on the layout. This
+explicitly requests one copy, single-sided output, normal order, one page per
+side, actual size and printing of blank pages. Keep the booklet layout and
+use `turns: 1` for clockwise-rotated spreads on portrait A4. Export each pass
+separately; reverse back sheet pairs only when a two-sheet physical proof
+establishes that the last sheet feeds first after whole-stack reloading.
 
 For an illustrated sheet with positioned text, set `poster` to `{ margin, labels }`,
 provide a background `picture`, and supply `layers` (an empty array is valid).

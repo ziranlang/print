@@ -50,6 +50,8 @@ export interface BookPage {
   folio?: number;
   /** Omit the printed number without changing page order or binding margins. */
   hideFolio?: boolean;
+  /** Explicit cover typography; omitted preserves legacy first-page detection. */
+  cover?: boolean;
   blank?: boolean;
 }
 
@@ -61,6 +63,8 @@ export interface BookLayout {
   staples: boolean;
   /** Clockwise quarter turns of the complete imposed sheet. */
   turns?: number;
+  /** Manual multi-pass printing: one copy, one side, normal order, no n-up. */
+  simplex?: boolean;
 }
 
 /** The original three-argument call preserves the bound A4 edition. */

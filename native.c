@@ -98,7 +98,7 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
       reply = "{\"printed\":true,\"preview\":true}";
     }
 #else
-    char *arguments[14] = {"lp", "-t", title};
+    char *arguments[26] = {"lp", "-t", title};
     size_t count = 3;
     ZxValue layout = field(runtime, request, "layout");
     if (layout.type == ZX_OBJECT) {
@@ -111,7 +111,21 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
       arguments[count++] = small && !booklet ? "media=A5" : "media=A4";
       arguments[count++] = "-o";
       arguments[count++] = "print-scaling=none";
-      if (booklet) {
+      ZxValue simplex = field(runtime, layout, "simplex");
+      if (simplex.type == ZX_BOOLEAN && simplex.number) {
+        arguments[count++] = "-n";
+        arguments[count++] = "1";
+        arguments[count++] = "-o";
+        arguments[count++] = "sides=one-sided";
+        arguments[count++] = "-o";
+        arguments[count++] = "number-up=1";
+        arguments[count++] = "-o";
+        arguments[count++] = "outputorder=normal";
+        arguments[count++] = "-o";
+        arguments[count++] = "fit-to-page=false";
+        arguments[count++] = "-o";
+        arguments[count++] = "print-blank-pages=true";
+      } else if (booklet) {
         arguments[count++] = "-o";
         arguments[count++] = "sides=two-sided-short-edge";
       }
