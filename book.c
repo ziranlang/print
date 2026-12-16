@@ -411,6 +411,83 @@ static int book_text(cairo_t *draw, const char *heading, const char *text, doubl
   return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
 }
 
+/* Two columns of independently captioned illustrations. Reserve equal art
+ * height within each row, including when the last item stands alone. */
+static int picture_grid(ZxRuntime *r, cairo_t *draw, ZxValue items, const char *title,
+                        const Layout *layout, int folio) {
+  const double mm = 72.0 / 25.4;
+  double width = layout->page_width, height = layout->page_height;
+  size_t count = items.heap->length;
+  double cell = width * .445, span = cell - 4 * mm;
+  double pitch = (height - 29 * mm) / ((count + 1) / 2);
+  cairo_set_source_rgb(draw, .13, .31, .25);
+  cairo_set_font_size(draw, 5 * mm);
+  cairo_text_extents_t extents;
+  cairo_text_extents(draw, title, &extents);
+  double heading = 5 * mm * fmin(1, width * .86 / fmax(1, extents.x_advance));
+  if (!caption(draw, title, 0, 10 * mm - heading * 1.4, width, 10 * mm, heading, 1)) {
+    return 0;
+  }
+  for (size_t first = 0; first < count; first += 2) {
+    int n = first + 1 < count ? 2 : 1;
+    double top = 14 * mm + pitch * (first / 2);
+    char *labels[2] = {NULL, NULL};
+    int ok = 1;
+    for (int i = 0; i < n; i++) {
+      ZxValue value = field(r, items.heap->items[first + i], "caption");
+      if (value.type != ZX_STRING || !(labels[i] = zx_to_utf8(r, value))) {
+        ok = 0;
+      }
+    }
+    double size = 4.2 * mm, space = 0;
+    while (ok) {
+      double used = 0;
+      for (int i = 0; i < n; i++) {
+        used = fmax(used, text_height(draw, labels[i], span, size));
+      }
+      space = pitch - 4 * mm - used;
+      if (space >= pitch * .37) {
+        break;
+      }
+      size -= .1 * mm;
+      if (size < 2.65 * mm) {
+        ok = 0;
+      }
+    }
+    for (int i = 0; ok && i < n; i++) {
+      ZxValue item = items.heap->items[first + i];
+      cairo_surface_t *art =
+          image(resource(r, field(r, item, "picture")), !layout->preview);
+      if (!art) {
+        ok = 0;
+        break;
+      }
+      double x = width / 2 + (i - (n - 1) * .5) * cell;
+      double w = cairo_image_surface_get_width(art),
+             h = cairo_image_surface_get_height(art);
+      double scale = fmin((cell - 5 * mm) / w, space / h);
+      draw_image(draw, art, x - w * scale / 2, top + (space - h * scale) / 2, w * scale,
+                 h * scale);
+      cairo_surface_destroy(art);
+      cairo_set_source_rgb(draw, .16, .14, .11);
+      ok = caption(draw, labels[i], x - span / 2, top + space, span, pitch - space,
+                   size, 1);
+    }
+    free(labels[0]);
+    free(labels[1]);
+    if (!ok) {
+      return 0;
+    }
+  }
+  if (folio) {
+    char digits[24];
+    snprintf(digits, sizeof digits, "%d", folio);
+    cairo_set_source_rgb(draw, .16, .32, .25);
+    set_block(draw, digits, width, height - 36, 11, span);
+  }
+  return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
+}
+
 static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
                        const Layout *layout) {
   if (flag(r, page, "blank")) {
@@ -429,6 +506,11 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
     return 0;
   }
   int ok = 0;
+  ZxValue items = field(r, page, "items");
+  if (items.type == ZX_ARRAY && items.heap->length) {
+    ok = picture_grid(r, draw, items, text, layout, flag(r, page, "hideFolio") ? 0 : folio);
+    goto done;
+  }
   ZxValue base = field(r, page, "picture");
   cairo_surface_t *picture = image(resource(r, base), !layout->preview);
   const int chapter = flag(r, page, "rightHand");

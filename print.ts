@@ -19,7 +19,14 @@ export interface BookLayer {
   height: number;
 }
 
+export interface BookItem {
+  picture: Resource;
+  caption: string;
+}
+
 export interface BookPage {
+  /** A two-column illustration grid with the page caption as its heading. */
+  items?: BookItem[];
   picture?: Resource;
   caption: string;
   /** Fraction of the image height occupied by the illustration. */
