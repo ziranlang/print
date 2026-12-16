@@ -29,6 +29,8 @@ export interface BookPage {
   rightHand?: boolean;
   /** Optional logical page label for a prearranged print run. */
   folio?: number;
+  /** Omit the printed number without changing page order or binding margins. */
+  hideFolio?: boolean;
   blank?: boolean;
 }
 

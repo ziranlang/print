@@ -339,21 +339,34 @@ static void set_block(cairo_t *draw, const char *str, double width, double y,
   caption(draw, str, (width - span) / 2, y - size * .34, span, height + 1, size, 1);
 }
 
-static int book_text(cairo_t *draw, char *text, double width, double height,
-                     double bottom, int folio, int chapter) {
-  const double span = width * .856;
-  const int cover = folio == 1 && !chapter && bottom > 0;
-  char *heading = NULL;
-  if (chapter || cover) {
-    heading = text;
-    char *line = strchr(text, '\n');
-    if (line) {
-      *line = 0;
-      text = line + 1;
-    } else {
-      text += strlen(text);
+/* Reserve space for stacked captions before scaling the illustration. A
+ * chapter heading and its prose are a single story, not parallel captions. */
+static double booklet_art_height(cairo_t *draw, const char *heading, const char *text,
+                                 double width, double height, int chapter) {
+  if (chapter || (!heading && !strchr(text, '\n')) || !*text) {
+    return height * .71;
+  }
+  int rows = heading ? 2 : 1;
+  for (const char *p = text; *p && rows < 4; p++) {
+    if (*p == '\n') {
+      rows++;
     }
   }
+  /* Keep at least 12 pt body type where possible, accounting for wrapped
+   * translations and the larger first line of an illustrated cover. */
+  double span = width * .856;
+  double required = text_height(draw, text, span, 12);
+  if (heading) {
+    required += text_height(draw, heading, span, 25) + 10;
+  }
+  double box = height * (rows > 3 ? .49 : .62);
+  return fmin(box, fmax(height * .3, height - 65 - 27 - required));
+}
+
+static int book_text(cairo_t *draw, const char *heading, const char *text, double width,
+                     double height, double bottom, int folio, int cover,
+                     int hide_folio) {
+  const double span = width * .856;
   double title = cover ? 32 : 23, size = bottom > 0 ? 19 : 16;
   double available = height - bottom - 65;
   double header, body;
@@ -382,7 +395,7 @@ static int book_text(cairo_t *draw, char *text, double width, double height,
   if (*text) {
     set_block(draw, text, width, y, size, span);
   }
-  if (!cover) {
+  if (!cover && !hide_folio) {
     char digits[24];
     snprintf(digits, sizeof digits, "%d", folio);
     cairo_set_source_rgb(draw, .16, .32, .25);
@@ -418,6 +431,21 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
   int ok = 0;
   ZxValue base = field(r, page, "picture");
   cairo_surface_t *picture = image(resource(r, base), !layout->preview);
+  const int chapter = flag(r, page, "rightHand");
+  const int cover = folio == 1 && !chapter && picture;
+  const int hide_folio = flag(r, page, "hideFolio");
+  const char *heading = NULL;
+  const char *body = text;
+  if (layout->booklet && (chapter || cover)) {
+    heading = text;
+    char *line = strchr(text, '\n');
+    if (line) {
+      *line = 0;
+      body = line + 1;
+    } else {
+      body = text + strlen(text);
+    }
+  }
   double size = layout->bound ? 20 : fmin(width, height) / 26;
   if (picture) {
     double crop = fmax(0.01, fmin(1, number(r, page, "crop", 1)));
@@ -425,7 +453,7 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
     double ph = cairo_image_surface_get_height(picture) * crop;
     double box = 530;
     if (layout->booklet) {
-      box = height * .71;
+      box = booklet_art_height(draw, heading, body, width, height, chapter);
     } else if (!layout->bound) {
       /* Only the lines actually needed for text reduce the painting area. */
       double lines = 1;
@@ -460,7 +488,7 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
   }
   if (layout->booklet) {
     ok =
-        book_text(draw, text, width, height, bottom, folio, flag(r, page, "rightHand"));
+        book_text(draw, heading, body, width, height, bottom, folio, cover, hide_folio);
     goto done;
   }
   cairo_set_source_rgb(draw, 0.22, 0.19, 0.15);
@@ -470,6 +498,9 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
     size--;
   }
   ok = size >= 7 && caption(draw, text, left, bottom + gap, span, available, size, 1);
+  if (hide_folio) {
+    goto done;
+  }
   char number_text[24];
   snprintf(number_text, sizeof number_text, "%d", folio);
   cairo_set_font_size(draw, 10);

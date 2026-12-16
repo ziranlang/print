@@ -36,6 +36,10 @@ clockwise by zero to three quarter turns, preserving the typesetting and artwork
 `staples` adds two small crosses and fold ticks along the center. For a chapter
 opener, set `rightHand` and put the title on the first line of `caption`. The
 PDF outline links that title to the physical sheet containing the chapter.
+For illustrated booklets, put each translation on its own line. The renderer
+reserves space for wrapped captions and keeps chapter headings with their prose.
+Set `hideFolio: true` on an unnumbered leaf such as a back cover. Its position
+and binding margin stay the same.
 
 With an explicit layout the caller supplies the final print order, including
 any blank leaves (`{ blank: true, caption: "" }`) and logical `folio` labels.
