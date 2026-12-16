@@ -240,8 +240,8 @@ static Layout layout_for(ZxRuntime *r, ZxValue request) {
             paper.heap->text[0] == 'A' && paper.heap->text[1] == '5';
     result.landscape = flag(r, layout, "landscape");
     result.booklet = small && flag(r, layout, "booklet");
+    result.turns = (int)fmod(fabs(number(r, layout, "turns", 0)), 4);
     if (result.booklet) {
-      result.turns = (int)fmod(fabs(number(r, layout, "turns", 0)), 4);
       result.landscape = 0;
     }
     result.staples = result.booklet && flag(r, layout, "staples");
@@ -264,7 +264,8 @@ static Layout layout_for(ZxRuntime *r, ZxValue request) {
 
 /* Use one sheet transform, so neither line breaks nor image crops change. */
 static void sheet_turn(cairo_t *draw, const Layout *layout) {
-  const double width = 2 * layout->page_width, height = layout->page_height;
+  const double width = (layout->booklet ? 2 : 1) * layout->page_width;
+  const double height = layout->page_height;
   for (int n = 0; n < layout->turns; n++) {
     cairo_translate(draw, (layout->turns - n) % 2 ? height : width, 0);
     cairo_rotate(draw, 1.5707963267948966);
@@ -488,10 +489,103 @@ static int picture_grid(ZxRuntime *r, cairo_t *draw, ZxValue items, const char *
   return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
 }
 
+/* Poster coordinates use millimetres from the top left of the sheet. The
+ * background covers the printable area. Each layer fits inside its own box. */
+static int poster_image(ZxRuntime *r, cairo_t *draw, ZxValue item, double x, double y,
+                        double w, double h, int cover, int embed) {
+  if (w <= 0 || h <= 0) {
+    return 0;
+  }
+  cairo_surface_t *art = image(resource(r, field(r, item, "picture")), embed);
+  if (!art) {
+    return 0;
+  }
+  double iw = cairo_image_surface_get_width(art),
+         ih = cairo_image_surface_get_height(art);
+  double scale = cover ? fmax(w / iw, h / ih) : fmin(w / iw, h / ih);
+  iw *= scale;
+  ih *= scale;
+  draw_image(draw, art, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+  cairo_surface_destroy(art);
+  return 1;
+}
+
+static int poster_label(ZxRuntime *r, cairo_t *draw, ZxValue label) {
+  double x = number(r, label, "x", 0), y = number(r, label, "y", 0);
+  double w = number(r, label, "width", 0), h = number(r, label, "height", 0);
+  double size = number(r, label, "size", 0);
+  ZxValue value = field(r, label, "caption");
+  if (value.type != ZX_STRING || !value.heap->length || w <= 0 || h <= 0 || size <= 0) {
+    return 0;
+  }
+  char *text = zx_to_utf8(r, value);
+  if (!text) {
+    return 0;
+  }
+  double used = text_height(draw, text, w, size);
+  int ok = used > 0 && used <= h;
+  if (ok) {
+    /* Soft translucent edges, with an opaque enough centre for small type. */
+    for (int i = 0; i < 5; i++) {
+      double inset = i * .3;
+      double radius = fmin(6, fmin(w, h) / 2);
+      double edge = fmax(.01, radius - inset);
+      cairo_new_sub_path(draw);
+      cairo_arc(draw, x + w - radius, y + radius, edge, -M_PI_2, 0);
+      cairo_arc(draw, x + w - radius, y + h - radius, edge, 0, M_PI_2);
+      cairo_arc(draw, x + radius, y + h - radius, edge, M_PI_2, M_PI);
+      cairo_arc(draw, x + radius, y + radius, edge, M_PI, 3 * M_PI_2);
+      cairo_close_path(draw);
+      cairo_set_source_rgba(draw, 1, 1, 1, .12 + i * .14);
+      cairo_fill(draw);
+    }
+    cairo_set_source_rgb(draw, .145, .306, .251);
+    ok = caption(draw, text, x, y + (h - used) / 2 - size * .34, w, h, size, 1);
+  }
+  free(text);
+  return ok;
+}
+
+static int poster_page(ZxRuntime *r, cairo_t *draw, ZxValue page, ZxValue poster,
+                       const Layout *layout) {
+  const double mm = 72.0 / 25.4;
+  double margin = number(r, poster, "margin", 0);
+  double w = layout->page_width / mm - margin * 2;
+  double h = layout->page_height / mm - margin * 2;
+  ZxValue layers = field(r, page, "layers"), labels = field(r, poster, "labels");
+  if (margin < 0 || labels.type != ZX_ARRAY || layers.type != ZX_ARRAY) {
+    return 0;
+  }
+  cairo_scale(draw, mm, mm);
+  cairo_rectangle(draw, margin, margin, w, h);
+  cairo_clip(draw);
+  if (!poster_image(r, draw, page, margin, margin, w, h, 1, !layout->preview)) {
+    return 0;
+  }
+  for (size_t i = 0; i < layers.heap->length; i++) {
+    ZxValue layer = layers.heap->items[i];
+    if (!poster_image(r, draw, layer, number(r, layer, "x", 0),
+                      number(r, layer, "y", 0), number(r, layer, "width", 0),
+                      number(r, layer, "height", 0), 0, !layout->preview)) {
+      return 0;
+    }
+  }
+  for (size_t i = 0; i < labels.heap->length; i++) {
+    if (!poster_label(r, draw, labels.heap->items[i])) {
+      return 0;
+    }
+  }
+  return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
+}
+
 static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
                        const Layout *layout) {
   if (flag(r, page, "blank")) {
     return 1;
+  }
+  ZxValue poster = field(r, page, "poster");
+  if (poster.type == ZX_OBJECT) {
+    return poster_page(r, draw, page, poster, layout);
   }
   double width = layout->page_width, height = layout->page_height;
   double left = layout->bound ? (folio % 2 ? 54 : 36) : 0;
@@ -508,7 +602,8 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
   int ok = 0;
   ZxValue items = field(r, page, "items");
   if (items.type == ZX_ARRAY && items.heap->length) {
-    ok = picture_grid(r, draw, items, text, layout, flag(r, page, "hideFolio") ? 0 : folio);
+    ok = picture_grid(r, draw, items, text, layout,
+                      flag(r, page, "hideFolio") ? 0 : folio);
     goto done;
   }
   ZxValue base = field(r, page, "picture");

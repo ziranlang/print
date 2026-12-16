@@ -24,7 +24,19 @@ export interface BookItem {
   caption: string;
 }
 
+/** A centred text box with a soft white background. All dimensions are in mm. */
+export interface BookLabel {
+  caption: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  size: number;
+}
+
 export interface BookPage {
+  /** Fill the printable area with picture. Fit layers and labels in sheet mm. */
+  poster?: { margin: number; labels: BookLabel[] };
   /** A two-column illustration grid with the page caption as its heading. */
   items?: BookItem[];
   picture?: Resource;

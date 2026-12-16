@@ -50,3 +50,12 @@ No PDF or print job is created by previewing. `printBookPdf(path, title,
 layout)` submits a prepared PDF at actual size to the default Linux printer
 and requests short-edge duplex for booklets. The printer must support the
 selected paper and finishing options.
+
+For an illustrated sheet with positioned text, set `poster` to `{ margin, labels }`,
+provide a background `picture`, and supply `layers` (an empty array is valid).
+The printable rectangle clips a centered, aspect-preserving cover image.
+Each layer fits its rectangle without cropping. Labels have a soft white backing,
+centered Unicode `caption` and `size` at 1.4 line spacing. The margin, layer and
+label rectangles (`x`, `y`, `width`, `height`) and font size use millimetres from
+the top left of the unrotated page. Supply an explicit layout and the final page
+order. Quarter turns rotate the whole sheet in both preview and export.
