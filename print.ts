@@ -32,11 +32,15 @@ export interface BookLabel {
   width: number;
   height: number;
   size: number;
+  /** Omit the soft white backing when false. */
+  background?: boolean;
+  /** Text color as #RRGGBB. */
+  color?: string;
 }
 
 export interface BookPage {
   /** Fill the printable area with picture. Fit layers and labels in sheet mm. */
-  poster?: { margin: number; labels: BookLabel[] };
+  poster?: { margin: number; labels: BookLabel[]; fit?: "cover" | "contain" };
   /** A two-column illustration grid with the page caption as its heading. */
   items?: BookItem[];
   picture?: Resource;

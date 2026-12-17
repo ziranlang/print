@@ -831,7 +831,9 @@ static int poster_label(ZxRuntime *r, cairo_t *draw, ZxValue label) {
   int ok = used > 0 && used <= h;
   if (ok) {
     /* Soft translucent edges, with an opaque enough centre for small type. */
-    for (int i = 0; i < 5; i++) {
+    ZxValue background = field(r, label, "background");
+    int backing = background.type != ZX_BOOLEAN || background.number;
+    for (int i = 0; backing && i < 5; i++) {
       double inset = i * .3;
       double radius = fmin(6, fmin(w, h) / 2);
       double edge = fmax(.01, radius - inset);
@@ -844,7 +846,24 @@ static int poster_label(ZxRuntime *r, cairo_t *draw, ZxValue label) {
       cairo_set_source_rgba(draw, 1, 1, 1, .12 + i * .14);
       cairo_fill(draw);
     }
-    cairo_set_source_rgb(draw, .145, .306, .251);
+    double red = .145, green = .306, blue = .251;
+    ZxValue color = field(r, label, "color");
+    if (color.type == ZX_STRING) {
+      char *hex = zx_to_utf8(r, color);
+      unsigned rgb;
+      if (!hex || strlen(hex) != 7 || hex[0] != '#' ||
+          strspn(hex + 1, "0123456789abcdefABCDEF") != 6 ||
+          sscanf(hex + 1, "%x", &rgb) != 1) {
+        free(hex);
+        free(text);
+        return 0;
+      }
+      red = ((rgb >> 16) & 255) / 255.;
+      green = ((rgb >> 8) & 255) / 255.;
+      blue = (rgb & 255) / 255.;
+      free(hex);
+    }
+    cairo_set_source_rgb(draw, red, green, blue);
     ok = caption(draw, text, x, y + (h - used) / 2 - size * .34, w, h, size, 1);
   }
   free(text);
@@ -864,7 +883,18 @@ static int poster_page(ZxRuntime *r, cairo_t *draw, ZxValue page, ZxValue poster
   cairo_scale(draw, mm, mm);
   cairo_rectangle(draw, margin, margin, w, h);
   cairo_clip(draw);
-  if (!poster_image(r, draw, page, margin, margin, w, h, 1, !layout->preview)) {
+  ZxValue fit = field(r, poster, "fit");
+  int cover = 1;
+  if (fit.type == ZX_STRING) {
+    char *name = zx_to_utf8(r, fit);
+    if (!name || (strcmp(name, "contain") && strcmp(name, "cover"))) {
+      free(name);
+      return 0;
+    }
+    cover = strcmp(name, "contain") != 0;
+    free(name);
+  }
+  if (!poster_image(r, draw, page, margin, margin, w, h, cover, !layout->preview)) {
     return 0;
   }
   for (size_t i = 0; i < layers.heap->length; i++) {

@@ -62,8 +62,10 @@ establishes that the last sheet feeds first after whole-stack reloading.
 For an illustrated sheet with positioned text, set `poster` to `{ margin, labels }`,
 provide a background `picture`, and supply `layers` (an empty array is valid).
 The printable rectangle clips a centered, aspect-preserving cover image.
+Set `poster.fit: "contain"` to show the complete image inside that rectangle.
 Each layer fits its rectangle without cropping. Labels have a soft white backing,
-centered Unicode `caption` and `size` at 1.4 line spacing. The margin, layer and
-label rectangles (`x`, `y`, `width`, `height`) and font size use millimetres from
+centered Unicode `caption` and `size` at 1.4 line spacing. Set a label's
+`background: false` to omit the backing and `color: "#503824"` to set its text color.
+The margin, layer and label rectangles (`x`, `y`, `width`, `height`) and font size use millimetres from
 the top left of the unrotated page. Supply an explicit layout and the final page
 order. Quarter turns rotate the whole sheet in both preview and export.
