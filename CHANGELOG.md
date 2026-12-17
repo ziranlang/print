@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve full checklist names and multiline notes with measured UTF-8 wrapping.
+  Report overflow explicitly instead of silently truncating tasks or labels.
+
 - Paint Android illustrated PDF/preview pages through the same portable C99
   book, crop, overlay, grid, poster, caption and ornament geometry as Cairo.
   Load packaged resources and camera image providers; bound encoded storage

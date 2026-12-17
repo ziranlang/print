@@ -39,33 +39,14 @@ static int text(PrintRulePainter *p, const char *s, double x, double baseline,
   if (!s || !*s) {
     return 1;
   }
-  char *copy = malloc(strlen(s) + 1);
-  if (!copy) {
+  double advance = p->measure(p->host, s, size);
+  if (!isfinite(advance) || advance < 0 || advance > span || strchr(s, '\n') ||
+      strchr(s, '\r')) {
     return 0;
   }
-  strcpy(copy, s);
-  size_t n = strlen(copy);
-  double advance = p->measure(p->host, copy, size);
-  if (!isfinite(advance) || advance < 0) {
-    free(copy);
-    return 0;
-  }
-  while (advance > span && n) {
-    do {
-      n--;
-    } while (n && ((unsigned char)copy[n] & 0xc0) == 0x80);
-    copy[n] = 0;
-    advance = p->measure(p->host, copy, size);
-    if (center || !isfinite(advance) || advance < 0) {
-      free(copy);
-      return 0;
-    }
-  }
-  int ok = color(p, .2, .2, .2) &&
-           op(p, PRINT_RULE_TEXT, x + (center ? (span - advance) / 2 : 0), baseline,
-              size, 0, 0, copy);
-  free(copy);
-  return ok;
+  return color(p, .2, .2, .2) &&
+         op(p, PRINT_RULE_TEXT, x + (center ? (span - advance) / 2 : 0), baseline, size,
+            0, 0, s);
 }
 
 static int line(PrintRulePainter *p, double x, double y, double span) {
@@ -126,8 +107,96 @@ static int moon(PrintRulePainter *p, double x, double y, double phase, int south
          ellipse(p, x, y, radius, radius, 0, 2 * pi, 0);
 }
 
+/* Wrap UTF-8 at measured word/codepoint boundaries without dropping words. */
+static int task_text(PrintRulePainter *p, const char *s, double x, double y,
+                     double span, double pitch) {
+  if (!s || !*s) {
+    return 1;
+  }
+  size_t length = strlen(s);
+  if (length > 65536 || span <= 0 || pitch <= 0) {
+    return 0;
+  }
+  char *copy = malloc(length + 1), *wrapped = malloc(length * 2 + 2);
+  if (!copy || !wrapped) {
+    free(copy);
+    free(wrapped);
+    return 0;
+  }
+  int ok = 0;
+  for (int step = 0; step <= 9 && !ok; step++) {
+    double size = 3.3 - step * .1, leading = size * 1.15;
+    size_t limit = (size_t)fmax(0, floor((.72 * pitch - .8) / leading));
+    size_t count = 0, used = 0;
+    const char *start = s;
+    int fits = 1;
+    while (*start && fits) {
+      const char *end = start, *space = NULL;
+      while (*end && *end != '\n' && *end != '\r') {
+        const char *next = end + 1;
+        while (((unsigned char)*next & 0xc0) == 0x80) {
+          next++;
+        }
+        size_t bytes = (size_t)(next - start);
+        memcpy(copy, start, bytes);
+        copy[bytes] = 0;
+        double advance = p->measure(p->host, copy, size);
+        if (!isfinite(advance) || advance < 0) {
+          fits = 0;
+          break;
+        }
+        if (advance > span) {
+          if (space && space > start) {
+            end = space;
+          }
+          if (end == start) {
+            fits = 0;
+          }
+          break;
+        }
+        if (*end == ' ' || *end == '\t') {
+          space = end;
+        }
+        end = next;
+      }
+      if (!fits || ++count > limit) {
+        fits = 0;
+        break;
+      }
+      size_t bytes = (size_t)(end - start);
+      memcpy(wrapped + used, start, bytes);
+      used += bytes;
+      wrapped[used++] = 0;
+      if (*end == '\r' && end[1] == '\n') {
+        end++;
+      }
+      if (*end == '\n' || *end == '\r') {
+        end++;
+      } else {
+        while (*end == ' ' || *end == '\t') {
+          end++;
+        }
+      }
+      start = end;
+    }
+    if (fits) {
+      ok = 1;
+      const char *row = wrapped;
+      for (size_t i = 0; i < count && ok; i++) {
+        ok = text(p, row, x, y - .8 * 25.4 / 72 - (count - 1 - i) * leading, span, size,
+                  0);
+        row += strlen(row) + 1;
+      }
+      break;
+    }
+  }
+  free(copy);
+  free(wrapped);
+  return ok;
+}
+
 static int task(ZxRuntime *r, PrintRulePainter *p, ZxValue v, double x, double y,
-                double span) {
+                double span, double pitch) {
   if (v.type != ZX_OBJECT) {
     return 0;
   }
@@ -135,7 +204,7 @@ static int task(ZxRuntime *r, PrintRulePainter *p, ZxValue v, double x, double y
   char *s = value.type == ZX_STRING ? zx_to_utf8(r, value) : NULL;
   int ok = line(p, x, y, span) &&
            box(p, x, y, checked.type == ZX_BOOLEAN && checked.number) &&
-           (!s || text(p, s, x + 4.2, y - .8 * 25.4 / 72, span - 4.2, 3.3, 0));
+           (!s || task_text(p, s, x + 4.2, y, span - 4.2, pitch));
   free(s);
   return ok;
 }
@@ -243,7 +312,7 @@ static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
       if (yy > bottom) {
         break;
       }
-      if (!task(r, p, tasks.heap->items[i], rx, yy, rw)) {
+      if (!task(r, p, tasks.heap->items[i], rx, yy, rw, rp)) {
         goto restore;
       }
     }
@@ -266,7 +335,7 @@ static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
       if (yy > bottom) {
         break;
       }
-      if (!task(r, p, tasks.heap->items[i], x, yy, w)) {
+      if (!task(r, p, tasks.heap->items[i], x, yy, w, pitch)) {
         goto restore;
       }
     }

@@ -27,9 +27,12 @@ int main(int argc, char **argv) {
   const char *json =
       "{\"pages\":[{\"caption\":\"\",\"rules\":[{\"x\":14,\"y\":12,\"width\":122.5,"
       "\"height\":190,\"heading\":\"Garden\",\"date\":\"2026-12-16\",\"moon\":0.25,"
-      "\"lines\":20,\"columns\":\"notes_tasks\",\"notesShare\":0.6,\"notesLabel\":"
-      "\"Notes\",\"tasksLabel\":\"Tasks\",\"tasks\":[{\"text\":\"Water\",\"checked\":"
-      "true},{\"text\":\"Plant\",\"checked\":false}]}]}],\"layout\":{\"paper\":\"A5\","
+      "\"lines\":20,\"spacing\":14,\"columns\":\"notes_tasks\",\"notesShare\":0.6,"
+      "\"notesLabel\":"
+      "\"Notes\",\"tasksLabel\":\"Tasks\",\"tasks\":[{\"text\":\"Water the vegetable "
+      "garden carefully\",\"checked\":"
+      "true},{\"text\":\"Plant caf\\u00e9\\nBring "
+      "seeds\",\"checked\":false}]}]}],\"layout\":{\"paper\":\"A5\","
       "\"landscape\":false,\"booklet\":false,\"staples\":false}}";
   ZxValue request = field(&r, zx_json_parse(&r, zx_utf8(&r, json), 1), "value");
   ZxValue key = zx_utf8(&r, "__ziranResource"), value = zx_number(id);
@@ -92,6 +95,19 @@ int main(int argc, char **argv) {
   ZxValue pages = field(&r, request, "pages"),
           rules = field(&r, pages.heap->items[0], "rules");
   zx_set(&r, rules.heap->items[0], zx_utf8(&r, "lines"), zx_number(1e20));
+  reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  assert(field(&r, reply, "error").type == ZX_STRING);
+  zx_set(&r, rules.heap->items[0], zx_utf8(&r, "lines"), zx_number(20));
+  ZxValue tasks = field(&r, rules.heap->items[0], "tasks");
+  char long_task[4096];
+  memset(long_task, 'W', sizeof long_task - 1);
+  long_task[sizeof long_task - 1] = 0;
+  zx_set(&r, tasks.heap->items[0], zx_utf8(&r, "text"), zx_utf8(&r, long_task));
+  reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  assert(field(&r, reply, "error").type == ZX_STRING);
+  zx_set(&r, tasks.heap->items[0], zx_utf8(&r, "text"), zx_utf8(&r, "Read"));
+  zx_set(&r, tasks.heap->items[1], zx_utf8(&r, "text"), zx_utf8(&r, "Walk"));
+  zx_set(&r, rules.heap->items[0], zx_utf8(&r, "notesLabel"), zx_utf8(&r, long_task));
   reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
   assert(field(&r, reply, "error").type == ZX_STRING);
   zx_dispose(&r);
