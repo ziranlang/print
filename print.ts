@@ -52,7 +52,44 @@ export interface BookPage {
   hideFolio?: boolean;
   /** Explicit cover typography; omitted preserves legacy first-page detection. */
   cover?: boolean;
+  /** Ruled writing sections in millimetres from the unrotated page top-left. */
+  rules?: BookRuleSection[];
   blank?: boolean;
+}
+
+/** One checklist row of a ruled section: a 3 mm checkbox with its text. */
+export interface BookRuleTask {
+  text: string;
+  checked: boolean;
+}
+
+/** A ruled writing section. Rows start under the heading and column labels. */
+export interface BookRuleSection {
+  /** Millimetres from the top-left of the unrotated page. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Drawn centred at the section top; titles, covers and labels use 0 lines. */
+  heading?: string;
+  /** ISO date printed below the optional heading, without a divider. */
+  date?: string;
+  /** Moon phase fraction 0..1 (0 new, 0.5 full); icon only, never labelled. */
+  moon?: number;
+  /** Plain ruled rows. */
+  lines: number;
+  /** Row pitch in millimetres; defaults to the free height divided by the rows. */
+  spacing?: number;
+  /** Checklist rows drawn with 3 mm checkboxes. */
+  tasks?: BookRuleTask[];
+  /** Split the section into ruled and checkbox columns with subheaders. */
+  columns?: "notes_tasks" | "tasks" | "notes";
+  /** Width fraction of the notes column in notes_tasks mode, 0.2–0.8, default 0.5. */
+  notesShare?: number;
+  /** Localized subheader above the notes column. */
+  notesLabel?: string;
+  /** Localized subheader above the tasks column. */
+  tasksLabel?: string;
 }
 
 /** A booklet arranges two A5 leaves per A4 side. Pages are supplied in print order. */
@@ -65,6 +102,8 @@ export interface BookLayout {
   turns?: number;
   /** Manual multi-pass printing: one copy, one side, normal order, no n-up. */
   simplex?: boolean;
+  /** Mirror moon phase icons for a southern-hemisphere reader; default true. */
+  moonSouthern?: boolean;
 }
 
 /** The original three-argument call preserves the bound A4 edition. */
