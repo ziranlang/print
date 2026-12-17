@@ -14,7 +14,10 @@ The path must be absolute, end in `.pdf` and hold a PDF; the title may not
 contain control characters. On Linux the native `print` service hands the
 file to CUPS with `lp -t TITLE -- PATH`, so it prints wherever the desktop's
 default printer is. The browser service can queue a PDF print preview during
-user activation. Android has no print service. The portable C99 client uses
+user activation. Android exports ruled PDFs and previews using the supplied
+font and the same C99 rule geometry as Linux, and opens the Android print
+dialog. Illustration book pages report an explicit unsupported error on Android.
+The portable C99 client uses
 the same request format across hosts.
 
 `exportBookPdf(pages, title, font)` creates a native A4 PDF from image resources
@@ -69,3 +72,11 @@ centered Unicode `caption` and `size` at 1.4 line spacing. Set a label's
 The margin, layer and label rectangles (`x`, `y`, `width`, `height`) and font size use millimetres from
 the top left of the unrotated page. Supply an explicit layout and the final page
 order. Quarter turns rotate the whole sheet in both preview and export.
+
+See [ruled sections](RULES.md) for date headings, Southern moon icons,
+notes/tasks columns and the native verification command. `previewPaperColor`
+on `BookLayout` colors paper stock in previews only. `collectPrintFiles`
+collects `{path, name}` PDF entries into a native directory while preserving
+their originals. Names are relative PDF paths; `openPrintPdf` uses the platform
+viewer. Android PDF opening requires the module's declared `PdfProvider` in
+the generated application manifest.

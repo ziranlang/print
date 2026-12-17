@@ -14,6 +14,21 @@ static zx_value parse_reply(zx_value reply) {
   return zxv_get(zxv_json_parse_safe(reply), zxv_string("value"));
 }
 
+zx_value print_collect(zx_value transport, zx_value files, zx_value title) {
+  zx_value body = print_request("collect");
+  zxv_set(body, zxv_string("files"), files);
+  zxv_set(body, zxv_string("title"), title);
+  return zxv_get(parse_reply(send_request(transport, body)), zxv_string("path"));
+}
+
+zx_value print_open(zx_value transport, zx_value path) {
+  zx_value body = print_request("open");
+  zxv_set(body, zxv_string("path"), path);
+  return zxv_boolean(zxv_equal(
+      zxv_get(parse_reply(send_request(transport, body)), zxv_string("opened")),
+      zxv_boolean(1)));
+}
+
 zx_value print_pdf_result(zx_value transport, zx_value path, zx_value title,
                           zx_value layout) {
   zx_value body = print_request("print");

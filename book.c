@@ -1,4 +1,5 @@
 #include "book.h"
+#include "rules.h"
 #include "zx/json.h"
 
 #include <math.h>
@@ -302,306 +303,77 @@ static void guides(cairo_t *draw, const Layout *layout) {
   cairo_restore(draw);
 }
 
-/* Moon phase icon: dark ink fills the shadow, paper stays unprinted. */
-static void moon_icon(cairo_t *draw, double cx, double cy, double radius, double phase,
-                      int southern) {
-  const double tau = 6.283185307179586;
-  double axis = cos(phase * tau) * radius;
-  int lit_right = phase < .5;
-  if (southern) {
-    lit_right = !lit_right;
-  }
-  cairo_save(draw);
-  cairo_translate(draw, cx, cy);
-  cairo_set_source_rgb(draw, .2, .2, .2);
-  cairo_new_sub_path(draw);
-  cairo_arc(draw, 0, 0, radius, 0, tau);
-  cairo_fill(draw);
-  cairo_set_source_rgb(draw, 1, 1, 1);
-  cairo_new_sub_path(draw);
-  if (lit_right) {
-    cairo_arc(draw, 0, 0, radius, -M_PI_2, M_PI_2);
-  } else {
-    cairo_arc(draw, 0, 0, radius, M_PI_2, 3 * M_PI_2);
-  }
-  cairo_close_path(draw);
-  cairo_fill(draw);
-  if (fabs(axis) > .02 * radius) {
-    cairo_save(draw);
-    cairo_scale(draw, fabs(axis) / radius, 1);
-    cairo_new_sub_path(draw);
-    cairo_arc(draw, 0, 0, radius, 0, tau);
-    cairo_restore(draw);
-    if (axis > 0) {
-      cairo_set_source_rgb(draw, .2, .2, .2);
-    } else {
-      cairo_set_source_rgb(draw, 1, 1, 1);
-    }
-    cairo_fill(draw);
-  }
-  cairo_set_source_rgb(draw, .2, .2, .2);
-  cairo_set_line_width(draw, .45);
-  cairo_new_sub_path(draw);
-  cairo_arc(draw, 0, 0, radius, 0, tau);
-  cairo_stroke(draw);
-  cairo_restore(draw);
-}
-
-static void rule_line(cairo_t *draw, double x, double width, double y) {
-  cairo_set_source_rgb(draw, .58, .58, .55);
-  cairo_set_line_width(draw, .35);
-  cairo_move_to(draw, x, y);
-  cairo_line_to(draw, x + width, y);
-  cairo_stroke(draw);
-}
-
-static void rule_checkbox(cairo_t *draw, double x, double y, double size, int checked) {
-  cairo_set_source_rgb(draw, .3, .3, .3);
-  cairo_set_line_width(draw, .45);
-  cairo_rectangle(draw, x, y, size, size);
-  cairo_stroke(draw);
-  if (checked) {
-    cairo_set_line_width(draw, .8);
-    cairo_move_to(draw, x + size * .2, y + size * .55);
-    cairo_line_to(draw, x + size * .42, y + size * .8);
-    cairo_line_to(draw, x + size * .85, y + size * .2);
-    cairo_stroke(draw);
-  }
-}
-
-/* One left-aligned line, truncated to the width at character boundaries. */
-static double text_height(cairo_t *draw, const char *str, double width, double size);
-
-static void rule_text(cairo_t *draw, const char *text, double x, double baseline,
-                      double width, double size) {
+/* The shared C99 core owns all ruled-page layout and moon geometry. */
+static double rule_measure(void *host, const char *text, double size) {
+  cairo_t *draw = host;
   cairo_set_font_size(draw, size);
-  size_t fit = strlen(text);
-  while (fit) {
-    cairo_text_extents_t extents;
-    char *line = strndup(text, fit);
-    if (!line) {
-      return;
-    }
-    cairo_text_extents(draw, line, &extents);
-    free(line);
-    if (extents.x_advance <= width) {
-      break;
-    }
-    do {
-      fit--;
-    } while (fit && ((unsigned char)text[fit] & 0xc0) == 0x80);
-  }
-  if (!fit) {
-    return;
-  }
-  char *line = strndup(text, fit);
-  if (!line) {
-    return;
-  }
-  cairo_set_source_rgb(draw, .2, .2, .2);
-  cairo_move_to(draw, x, baseline);
-  cairo_show_text(draw, line);
-  free(line);
+  cairo_text_extents_t extents;
+  cairo_text_extents(draw, text, &extents);
+  return extents.x_advance;
 }
 
-/* Ruled writing sections: fixed heading band, moon icon, lines, checkboxes
- * and optional notes/tasks columns with localized subheaders. Rows always
- * start under the heading and labels; no dividers are drawn. */
-static int rule_section(ZxRuntime *r, cairo_t *draw, ZxValue section,
-                        const Layout *layout) {
-  const double mm = 72.0 / 25.4;
-  double x = number(r, section, "x", -1);
-  double y = number(r, section, "y", -1);
-  double width = number(r, section, "width", 0);
-  double height = number(r, section, "height", 0);
-  if (x < 0 || y < 0 || width <= 0 || height <= 0 ||
-      x + width > layout->page_width / mm + .5 ||
-      y + height > layout->page_height / mm + .5) {
-    return 0;
+static int rule_emit(void *host, const PrintRuleCommand *c) {
+  cairo_t *draw = host;
+  switch (c->op) {
+  case PRINT_RULE_SAVE:
+    cairo_save(draw);
+    break;
+  case PRINT_RULE_RESTORE:
+    cairo_restore(draw);
+    break;
+  case PRINT_RULE_CLIP:
+    cairo_rectangle(draw, c->a, c->b, c->c, c->d);
+    cairo_clip(draw);
+    break;
+  case PRINT_RULE_COLOR:
+    cairo_set_source_rgb(draw, c->a, c->b, c->c);
+    break;
+  case PRINT_RULE_WIDTH:
+    cairo_set_line_width(draw, c->a);
+    break;
+  case PRINT_RULE_MOVE:
+    cairo_move_to(draw, c->a, c->b);
+    break;
+  case PRINT_RULE_LINE:
+    cairo_line_to(draw, c->a, c->b);
+    break;
+  case PRINT_RULE_ARC:
+    cairo_new_sub_path(draw);
+    cairo_arc(draw, c->a, c->b, c->c, c->d, c->e);
+    break;
+  case PRINT_RULE_CLOSE:
+    cairo_close_path(draw);
+    break;
+  case PRINT_RULE_FILL:
+    cairo_fill(draw);
+    break;
+  case PRINT_RULE_STROKE:
+    cairo_stroke(draw);
+    break;
+  case PRINT_RULE_TRANSLATE:
+    cairo_translate(draw, c->a, c->b);
+    break;
+  case PRINT_RULE_SCALE:
+    cairo_scale(draw, c->a, c->b);
+    break;
+  case PRINT_RULE_TEXT:
+    cairo_set_font_size(draw, c->c);
+    cairo_move_to(draw, c->a, c->b);
+    cairo_show_text(draw, c->text);
+    break;
   }
-  x *= mm;
-  y *= mm;
-  width *= mm;
-  height *= mm;
-  double spacing = number(r, section, "spacing", 0) * mm;
-  double lines = number(r, section, "lines", 0);
-  ZxValue tasks = field(r, section, "tasks");
-  size_t rows = tasks.type == ZX_ARRAY ? tasks.heap->length : 0;
-  if (lines < 0 || lines > 1000 || floor(lines) != lines || rows > 1000 ||
-      spacing < 0 || height < 4 * mm) {
-    return 0;
-  }
-  ZxValue columns_value = field(r, section, "columns");
-  char *columns = columns_value.type == ZX_STRING ? zx_to_utf8(r, columns_value) : NULL;
-  int split = columns && !strcmp(columns, "notes_tasks");
-  free(columns);
-  ZxValue heading_value = field(r, section, "heading");
-  char *heading = heading_value.type == ZX_STRING ? zx_to_utf8(r, heading_value) : NULL;
-  double moon = number(r, section, "moon", -1);
-  int has_moon = moon >= 0 && moon <= 1;
-  double size = 4.6 * mm;
-  if (heading && *heading) {
-    while (size > 2.4 * mm && text_height(draw, heading, width, size) > size * 1.45) {
-      size -= .1 * mm;
-    }
-    if (text_height(draw, heading, width, size) > size * 1.45) {
-      free(heading);
-      return 0;
-    }
-  }
-  double band = heading && *heading ? 6.5 * mm : 0;
-  ZxValue date_value = field(r, section, "date");
-  char *date = date_value.type == ZX_STRING ? zx_to_utf8(r, date_value) : NULL;
-  double heading_band = band;
-  if (date && *date) {
-    band += 6 * mm;
-  } else if (has_moon && band == 0) {
-    band = 6.5 * mm;
-  }
-  if (band >= height && (rows || lines > 0)) {
-    free(heading);
-    free(date);
-    return 0;
-  }
-  double share = number(r, section, "notesShare", .5);
-  if (share < .2) {
-    share = .2;
-  } else if (share > .8) {
-    share = .8;
-  }
-  cairo_save(draw);
-  cairo_rectangle(draw, x, y, width, height);
-  cairo_clip(draw);
-  cairo_set_source_rgb(draw, .15, .15, .15);
-  if (heading && *heading) {
-    caption(draw, heading, x, y, width, heading_band + 1, size, 1);
-  }
-  if (date && *date) {
-    caption(draw, date, x, y + heading_band, width - (has_moon ? 8 * mm : 0), 6 * mm,
-            3.5 * mm, 1);
-  }
-  if (has_moon) {
-    double cy = y + (date && *date ? heading_band + 3 * mm : band * .5);
-    moon_icon(draw, x + width - 3.6 * mm, cy, 2.7 * mm, moon, layout->moon_southern);
-  }
-  double top = y + band;
-  double free_height = height - band;
-  double bottom = y + height - .4;
-  double gutter = 4.5 * mm;
-  int ok = 1;
-  if (split) {
-    double share_width = width * share;
-    double left_width = share_width - gutter / 2;
-    double right_x = x + share_width + gutter / 2;
-    double right_width = width - share_width - gutter / 2;
-    double label_band = 0;
-    ZxValue notes_value = field(r, section, "notesLabel");
-    ZxValue tasks_value = field(r, section, "tasksLabel");
-    if (notes_value.type == ZX_STRING || tasks_value.type == ZX_STRING) {
-      label_band = 4.6 * mm;
-    }
-    if (notes_value.type == ZX_STRING) {
-      char *label = zx_to_utf8(r, notes_value);
-      if (!label) {
-        ok = 0;
-      } else {
-        rule_text(draw, label, x, top + 3.4 * mm, left_width, 3.2 * mm);
-        free(label);
-      }
-    }
-    if (ok && tasks_value.type == ZX_STRING) {
-      char *label = zx_to_utf8(r, tasks_value);
-      if (!label) {
-        ok = 0;
-      } else {
-        rule_text(draw, label, right_x, top + 3.4 * mm, right_width, 3.2 * mm);
-        free(label);
-      }
-    }
-    double left_top = top + label_band;
-    double pitch_left = (free_height - label_band) / fmax(1, lines);
-    double pitch_right = (free_height - label_band) / (rows ? rows : 1);
-    if (spacing > 0) {
-      pitch_left = fmin(spacing, pitch_left);
-      pitch_right = fmin(spacing, pitch_right);
-    }
-    for (int i = 0; ok && i < (int)lines; i++) {
-      double yy = left_top + pitch_left * (i + .72);
-      if (yy > bottom) {
-        break;
-      }
-      rule_line(draw, x, left_width, yy);
-    }
-    for (size_t i = 0; ok && i < rows; i++) {
-      double yy = left_top + pitch_right * (i + .72);
-      if (yy > bottom) {
-        break;
-      }
-      rule_line(draw, right_x, right_width, yy);
-      ZxValue task = tasks.heap->items[i];
-      ZxValue checked = field(r, task, "checked");
-      rule_checkbox(draw, right_x, yy - 3.4 * mm, 3 * mm,
-                    checked.type == ZX_BOOLEAN && checked.number);
-      ZxValue text_value = field(r, task, "text");
-      if (text_value.type == ZX_STRING) {
-        char *text = zx_to_utf8(r, text_value);
-        if (!text) {
-          ok = 0;
-          break;
-        }
-        rule_text(draw, text, right_x + 4.2 * mm, yy - .8, right_width - 4.2 * mm,
-                  3.3 * mm);
-        free(text);
-      }
-    }
-  } else if (rows || lines > 0) {
-    size_t total = (size_t)lines + rows;
-    double pitch =
-        spacing > 0 ? fmin(spacing, free_height / total) : free_height / total;
-    for (int i = 0; ok && i < (int)lines; i++) {
-      double yy = top + pitch * (i + .72);
-      if (yy > bottom) {
-        break;
-      }
-      rule_line(draw, x, width, yy);
-    }
-    for (size_t i = 0; ok && i < rows; i++) {
-      double yy = top + pitch * (lines + i + .72);
-      if (yy > bottom) {
-        break;
-      }
-      rule_line(draw, x, width, yy);
-      ZxValue task = tasks.heap->items[i];
-      ZxValue checked = field(r, task, "checked");
-      rule_checkbox(draw, x, yy - 3.4 * mm, 3 * mm,
-                    checked.type == ZX_BOOLEAN && checked.number);
-      ZxValue text_value = field(r, task, "text");
-      if (text_value.type == ZX_STRING) {
-        char *text = zx_to_utf8(r, text_value);
-        if (!text) {
-          ok = 0;
-          break;
-        }
-        rule_text(draw, text, x + 4.2 * mm, yy - .8, width - 4.2 * mm, 3.3 * mm);
-        free(text);
-      }
-    }
-  }
-  cairo_restore(draw);
-  free(heading);
-  free(date);
-  return ok && cairo_status(draw) == CAIRO_STATUS_SUCCESS;
+  return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
 }
 
 static int render_rules(ZxRuntime *r, cairo_t *draw, ZxValue rules,
                         const Layout *layout) {
-  if (rules.heap->length > 64) {
-    return 0;
-  }
-  int ok = 1;
-  for (size_t i = 0; ok && i < rules.heap->length; i++) {
-    ok = rule_section(r, draw, rules.heap->items[i], layout);
-  }
+  const double mm = 72.0 / 25.4;
+  PrintRulePainter painter = {draw, rule_emit, rule_measure};
+  cairo_save(draw);
+  cairo_scale(draw, mm, mm);
+  int ok = zx_print_rules(r, rules, layout->page_width / mm, layout->page_height / mm,
+                          layout->moon_southern, &painter);
+  cairo_restore(draw);
   return ok;
 }
 
@@ -1121,6 +893,23 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
     }
     cairo_set_source_rgb(draw, 1, 1, 1);
     cairo_paint(draw);
+    if (layout.preview) {
+      ZxValue settings = field(r, request, "layout");
+      ZxValue stock = field(r, settings, "previewPaperColor");
+      if (stock.type == ZX_STRING) {
+        char *color = zx_to_utf8(r, stock);
+        unsigned red, green, blue;
+        if (color && strlen(color) == 7 && color[0] == '#' &&
+            strspn(color + 1, "0123456789abcdefABCDEF") == 6 &&
+            sscanf(color + 1, "%2x%2x%2x", &red, &green, &blue) == 3) {
+          cairo_set_source_rgb(draw, red / 255.0, green / 255.0, blue / 255.0);
+          cairo_paint(draw);
+        } else {
+          ok = 0;
+        }
+        free(color);
+      }
+    }
     cairo_save(draw);
     sheet_turn(draw, &layout);
     for (int j = 0; ok && j < slots; j++) {

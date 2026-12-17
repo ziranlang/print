@@ -3,12 +3,28 @@
   "name": "ziran/print",
   "license": "BSD-3-Clause",
   "description": "Send a PDF to the system printer.",
-  "entries": {"print": {"source": "print.ts", "kind": "library"}},
+  "entries": {
+    "print": {
+      "source": "print.ts",
+      "kind": "library"
+    }
+  },
   "dependencies": {},
   "hosts": {
     "service": "service.json",
-    "include": ["native.c", "book.c", "book.h", "web.js"],
+    "include": [
+      "native.c",
+      "book.c",
+      "book.h",
+      "web.js",
+      "android.c",
+      "java/Print.java",
+      "rules.c",
+      "rules.h"
+    ],
     "link_service": true
   },
-  "assets": ["LICENSE"]
+  "assets": [
+    "LICENSE"
+  ]
 }

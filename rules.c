@@ -1,0 +1,300 @@
+#include "rules.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static ZxValue field(ZxRuntime *r, ZxValue v, const char *k) {
+  return v.type == ZX_OBJECT ? zx_get(r, v, zx_utf8(r, k)) : zx_void();
+}
+
+static double number(ZxRuntime *r, ZxValue v, const char *k, double initial) {
+  ZxValue n = field(r, v, k);
+  return n.type == ZX_VOID ? initial : n.type == ZX_NUMBER ? n.number : NAN;
+}
+
+static int op(PrintRulePainter *p, PrintRuleOp kind, double a, double b, double c,
+              double d, double e, const char *text) {
+  PrintRuleCommand command = {kind, a, b, c, d, e, text};
+  return p->emit(p->host, &command);
+}
+
+static int color(PrintRulePainter *p, double r, double g, double b) {
+  return op(p, PRINT_RULE_COLOR, r, g, b, 0, 0, NULL);
+}
+
+static int point(PrintRulePainter *p, PrintRuleOp kind, double x, double y) {
+  return op(p, kind, x, y, 0, 0, 0, NULL);
+}
+
+static int simple(PrintRulePainter *p, PrintRuleOp kind) {
+  return op(p, kind, 0, 0, 0, 0, 0, NULL);
+}
+
+static int width(PrintRulePainter *p, double v) {
+  return op(p, PRINT_RULE_WIDTH, v, 0, 0, 0, 0, NULL);
+}
+
+static int text(PrintRulePainter *p, const char *s, double x, double baseline,
+                double span, double size, int center) {
+  if (!s || !*s) {
+    return 1;
+  }
+  char *copy = malloc(strlen(s) + 1);
+  if (!copy) {
+    return 0;
+  }
+  strcpy(copy, s);
+  size_t n = strlen(copy);
+  double advance = p->measure(p->host, copy, size);
+  if (!isfinite(advance) || advance < 0) {
+    free(copy);
+    return 0;
+  }
+  while (advance > span && n) {
+    do {
+      n--;
+    } while (n && ((unsigned char)copy[n] & 0xc0) == 0x80);
+    copy[n] = 0;
+    advance = p->measure(p->host, copy, size);
+    if (center || !isfinite(advance) || advance < 0) {
+      free(copy);
+      return 0;
+    }
+  }
+  int ok = color(p, .2, .2, .2) &&
+           op(p, PRINT_RULE_TEXT, x + (center ? (span - advance) / 2 : 0), baseline,
+              size, 0, 0, copy);
+  free(copy);
+  return ok;
+}
+
+static int line(PrintRulePainter *p, double x, double y, double span) {
+  return color(p, .58, .58, .55) && width(p, .35 * 25.4 / 72) &&
+         point(p, PRINT_RULE_MOVE, x, y) && point(p, PRINT_RULE_LINE, x + span, y) &&
+         simple(p, PRINT_RULE_STROKE);
+}
+
+static int box(PrintRulePainter *p, double x, double baseline, int checked) {
+  double y = baseline - 3.4;
+  if (!color(p, .3, .3, .3) || !width(p, .45 * 25.4 / 72) ||
+      !point(p, PRINT_RULE_MOVE, x, y) || !point(p, PRINT_RULE_LINE, x + 3, y) ||
+      !point(p, PRINT_RULE_LINE, x + 3, y + 3) ||
+      !point(p, PRINT_RULE_LINE, x, y + 3) || !simple(p, PRINT_RULE_CLOSE) ||
+      !simple(p, PRINT_RULE_STROKE)) {
+    return 0;
+  }
+  return !checked ||
+         (width(p, .8 * 25.4 / 72) && point(p, PRINT_RULE_MOVE, x + .6, y + 1.65) &&
+          point(p, PRINT_RULE_LINE, x + 1.26, y + 2.4) &&
+          point(p, PRINT_RULE_LINE, x + 2.55, y + .6) && simple(p, PRINT_RULE_STROKE));
+}
+
+static int ellipse(PrintRulePainter *p, double x, double y, double rx, double ry,
+                   double start, double end, int fill) {
+  for (int i = 0; i <= 64; i++) {
+    double a = start + (end - start) * i / 64;
+    if (!point(p, i ? PRINT_RULE_LINE : PRINT_RULE_MOVE, x + rx * cos(a),
+               y + ry * sin(a))) {
+      return 0;
+    }
+  }
+  return simple(p, PRINT_RULE_CLOSE) &&
+         simple(p, fill ? PRINT_RULE_FILL : PRINT_RULE_STROKE);
+}
+
+static int moon(PrintRulePainter *p, double x, double y, double phase, int southern) {
+  const double pi = 3.141592653589793;
+  double radius = 2.7, axis = cos(phase * 2 * pi) * radius;
+  int right = phase < .5;
+  if (southern) {
+    right = !right;
+  }
+  if (!color(p, .2, .2, .2) || !ellipse(p, x, y, radius, radius, 0, 2 * pi, 1) ||
+      !color(p, 1, 1, 1) ||
+      !ellipse(p, x, y, radius, radius, right ? -pi / 2 : pi / 2,
+               right ? pi / 2 : 3 * pi / 2, 1)) {
+    return 0;
+  }
+  if (fabs(axis) > .02 * radius) {
+    double shade = axis > 0 ? .2 : 1;
+    if (!color(p, shade, shade, shade) ||
+        !ellipse(p, x, y, fabs(axis), radius, 0, 2 * pi, 1)) {
+      return 0;
+    }
+  }
+  return color(p, .2, .2, .2) && width(p, .45 * 25.4 / 72) &&
+         ellipse(p, x, y, radius, radius, 0, 2 * pi, 0);
+}
+
+static int task(ZxRuntime *r, PrintRulePainter *p, ZxValue v, double x, double y,
+                double span) {
+  if (v.type != ZX_OBJECT) {
+    return 0;
+  }
+  ZxValue checked = field(r, v, "checked"), value = field(r, v, "text");
+  char *s = value.type == ZX_STRING ? zx_to_utf8(r, value) : NULL;
+  int ok = line(p, x, y, span) &&
+           box(p, x, y, checked.type == ZX_BOOLEAN && checked.number) &&
+           (!s || text(p, s, x + 4.2, y - .8 * 25.4 / 72, span - 4.2, 3.3, 0));
+  free(s);
+  return ok;
+}
+
+static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
+                   PrintRulePainter *p) {
+  double x = number(r, s, "x", -1), y = number(r, s, "y", -1),
+         w = number(r, s, "width", 0), h = number(r, s, "height", 0),
+         spacing = number(r, s, "spacing", 0), lines = number(r, s, "lines", 0),
+         share = number(r, s, "notesShare", .5), phase = number(r, s, "moon", -1);
+  if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h) ||
+      !isfinite(lines) || !isfinite(spacing) || !isfinite(share) || !isfinite(phase) ||
+      x < 0 || y < 0 || w <= 0 || h < 4 || x + w > pw + .5 || y + h > ph + .5 ||
+      lines < 0 || lines > 1000 || floor(lines) != lines || spacing < 0) {
+    return 0;
+  }
+  ZxValue tasks = field(r, s, "tasks");
+  size_t rows = tasks.type == ZX_ARRAY ? tasks.heap->length : 0;
+  if (rows > 1000) {
+    return 0;
+  }
+  char *heading = NULL, *date = NULL, *columns = NULL, *notes = NULL, *label = NULL;
+  int ok = 0;
+  ZxValue v = field(r, s, "heading");
+  if (v.type == ZX_STRING) {
+    heading = zx_to_utf8(r, v);
+  }
+  v = field(r, s, "date");
+  if (v.type == ZX_STRING) {
+    date = zx_to_utf8(r, v);
+  }
+  v = field(r, s, "columns");
+  if (v.type == ZX_STRING) {
+    columns = zx_to_utf8(r, v);
+  }
+  v = field(r, s, "notesLabel");
+  if (v.type == ZX_STRING) {
+    notes = zx_to_utf8(r, v);
+  }
+  v = field(r, s, "tasksLabel");
+  if (v.type == ZX_STRING) {
+    label = zx_to_utf8(r, v);
+  }
+  int split = columns && !strcmp(columns, "notes_tasks"),
+      hasmoon = phase >= 0 && phase <= 1;
+  double headingBand = heading && *heading ? 6.5 : 0,
+         band = headingBand + (date && *date ? 6 : 0), size = 4.6;
+  if (!band && hasmoon) {
+    band = 6.5;
+  }
+  if (band >= h && (rows || lines)) {
+    goto done;
+  }
+  share = fmax(.2, fmin(.8, share));
+  if (!simple(p, PRINT_RULE_SAVE) || !op(p, PRINT_RULE_CLIP, x, y, w, h, 0, NULL)) {
+    goto done;
+  }
+  if (heading && *heading) {
+    while (size > 2.4 && p->measure(p->host, heading, size) > w) {
+      size -= .1;
+    }
+    if (!text(p, heading, x, y + size * 1.4, w, size, 1)) {
+      goto restore;
+    }
+  }
+  if (date && *date &&
+      !text(p, date, x, y + headingBand + 4.9, w - (hasmoon ? 8 : 0), 3.5, 1)) {
+    goto restore;
+  }
+  if (hasmoon &&
+      !moon(p, x + w - 3.6, y + (date && *date ? headingBand + 3 : band * .5), phase,
+            southern)) {
+    goto restore;
+  }
+  double top = y + band, freeHeight = h - band, bottom = y + h - .4 * 25.4 / 72;
+  if (split) {
+    double lw = w * share - 2.25, rx = x + w * share + 2.25,
+           rw = w * (1 - share) - 2.25, labelBand = notes || label ? 4.6 : 0;
+    if (labelBand >= freeHeight) {
+      goto restore;
+    }
+    if (notes && !text(p, notes, x, top + 3.4, lw, 3.2, 0)) {
+      goto restore;
+    }
+    if (label && !text(p, label, rx, top + 3.4, rw, 3.2, 0)) {
+      goto restore;
+    }
+    double lp = (freeHeight - labelBand) / fmax(1, lines),
+           rp = (freeHeight - labelBand) / (rows ? rows : 1);
+    if (spacing > 0) {
+      lp = fmin(lp, spacing);
+      rp = fmin(rp, spacing);
+    }
+    for (int i = 0; i < (int)lines; i++) {
+      double yy = top + labelBand + lp * (i + .72);
+      if (yy > bottom) {
+        break;
+      }
+      if (!line(p, x, yy, lw)) {
+        goto restore;
+      }
+    }
+    for (size_t i = 0; i < rows; i++) {
+      double yy = top + labelBand + rp * (i + .72);
+      if (yy > bottom) {
+        break;
+      }
+      if (!task(r, p, tasks.heap->items[i], rx, yy, rw)) {
+        goto restore;
+      }
+    }
+  } else if (rows || lines) {
+    double pitch = freeHeight / (rows + lines);
+    if (spacing > 0) {
+      pitch = fmin(pitch, spacing);
+    }
+    for (int i = 0; i < (int)lines; i++) {
+      double yy = top + pitch * (i + .72);
+      if (yy > bottom) {
+        break;
+      }
+      if (!line(p, x, yy, w)) {
+        goto restore;
+      }
+    }
+    for (size_t i = 0; i < rows; i++) {
+      double yy = top + pitch * (lines + i + .72);
+      if (yy > bottom) {
+        break;
+      }
+      if (!task(r, p, tasks.heap->items[i], x, yy, w)) {
+        goto restore;
+      }
+    }
+  }
+  ok = 1;
+restore:
+  if (!simple(p, PRINT_RULE_RESTORE)) {
+    ok = 0;
+  }
+done:
+  free(heading);
+  free(date);
+  free(columns);
+  free(notes);
+  free(label);
+  return ok;
+}
+
+int zx_print_rules(ZxRuntime *r, ZxValue rules, double pw, double ph, int southern,
+                   PrintRulePainter *p) {
+  if (!p || !p->emit || !p->measure || rules.type != ZX_ARRAY ||
+      rules.heap->length > 64 || !isfinite(pw) || !isfinite(ph) || pw <= 0 || ph <= 0) {
+    return 0;
+  }
+  for (size_t i = 0; i < rules.heap->length; i++) {
+    if (!section(r, rules.heap->items[i], pw, ph, southern, p)) {
+      return 0;
+    }
+  }
+  return 1;
+}

@@ -1,6 +1,12 @@
 import type { Resource } from "ziran";
 import { service } from "ziran";
-import { print_export_book, print_pdf, print_pdf_result } from "./client.c";
+import {
+  print_collect,
+  print_open,
+  print_export_book,
+  print_pdf,
+  print_pdf_result
+} from "./client.c";
 
 /*
  * Printing: sends a PDF the app made (an absolute path ending in .pdf) to
@@ -108,6 +114,8 @@ export interface BookLayout {
   simplex?: boolean;
   /** Mirror moon phase icons for a southern-hemisphere reader; default true. */
   moonSouthern?: boolean;
+  /** Paper stock color for preview only. */
+  previewPaperColor?: string;
 }
 
 /** The original three-argument call preserves the bound A4 edition. */
@@ -138,6 +146,18 @@ export function printBookPdf(path: string, title: string, layout: BookLayout): b
 /** True if a printer accepted the job or the browser queued a print preview. */
 export function printPdf(path: string, title: string): boolean {
   return print_pdf(host, path, title) as boolean;
+}
+
+/** Collect PDFs into one native directory, preserving the originals. */
+export function collectPrintFiles(
+  files: { path: string; name: string }[],
+  title: string
+): string | undefined {
+  return print_collect(host, files, title) as string | undefined;
+}
+
+export function openPrintPdf(path: string): boolean {
+  return print_open(host, path) as boolean;
 }
 
 /** Reports a printer submission or a queued browser print preview. */

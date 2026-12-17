@@ -9,6 +9,10 @@ extern int zx_print_preview(const char *path, const char *title);
 #include "services.h"
 #include <spawn.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
 
 extern char **environ;
 #endif
@@ -73,10 +77,175 @@ static int pdf(const char *path) {
   return ok;
 }
 
+static int equal(ZxValue value, const char *s) {
+  if (value.type != ZX_STRING || value.heap->length != strlen(s)) {
+    return 0;
+  }
+  for (size_t i = 0; i < value.heap->length; i++) {
+    if (value.heap->text[i] != (unsigned char)s[i]) {
+      return 0;
+    }
+  }
+  return 1;
+}
+#ifndef __EMSCRIPTEN__
+static int relative_name(const char *name) {
+  size_t n = strlen(name), segment = 0;
+  int levels = 0;
+  if (!n || n > 200 || name[0] == '/' || name[n - 1] == '/') {
+    return 0;
+  }
+  for (size_t i = 0; i <= n; i++) {
+    unsigned char c = name[i];
+    if (c == '/' || c == 0) {
+      if (!segment || segment > 64 || (segment == 1 && name[i - 1] == '.') ||
+          (segment == 2 && name[i - 1] == '.' && name[i - 2] == '.') || ++levels > 8) {
+        return 0;
+      }
+      segment = 0;
+    } else {
+      if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) {
+        return 0;
+      }
+      segment++;
+    }
+  }
+  return n > 4 && !strcmp(name + n - 4, ".pdf");
+}
+
+static int copy_pdf(const char *source, char *target) {
+  for (char *p = target + 1; *p; p++) {
+    if (*p == '/') {
+      *p = 0;
+      int ok = mkdir(target, 0700) == 0 || errno == EEXIST;
+      *p = '/';
+      if (!ok) {
+        return 0;
+      }
+    }
+  }
+  int in = open(source, O_RDONLY),
+      out = in >= 0 ? open(target, O_WRONLY | O_CREAT | O_EXCL, 0600) : -1;
+  int ok = in >= 0 && out >= 0;
+  unsigned char buffer[65536];
+  ssize_t n;
+  while (ok && (n = read(in, buffer, sizeof buffer)) != 0) {
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      ok = 0;
+      break;
+    }
+    ssize_t at = 0;
+    while (at < n) {
+      ssize_t written = write(out, buffer + at, (size_t)(n - at));
+      if (written < 0 && errno == EINTR) {
+        continue;
+      }
+      if (written <= 0) {
+        ok = 0;
+        break;
+      }
+      at += written;
+    }
+  }
+  if (in >= 0) {
+    close(in);
+  }
+  if (out >= 0 && close(out) != 0) {
+    ok = 0;
+  }
+  if (!ok) {
+    unlink(target);
+  }
+  return ok;
+}
+
+static ZxValue collect(ZxRuntime *r, ZxValue request) {
+  ZxValue files = field(r, request, "files");
+  if (files.type != ZX_ARRAY || !files.heap->length || files.heap->length > 2048) {
+    return zx_utf8(r, "{\"error\":\"files\"}");
+  }
+  char directory[] = "/tmp/ziran-print-XXXXXX";
+  if (!mkdtemp(directory)) {
+    return zx_utf8(r, "{\"error\":\"directory\"}");
+  }
+  char **targets = calloc(files.heap->length, sizeof *targets);
+  int ok = targets != NULL;
+  for (size_t i = 0; ok && i < files.heap->length; i++) {
+    char *source = text(field(r, files.heap->items[i], "path"), 4096),
+         *name = text(field(r, files.heap->items[i], "name"), 200);
+    if (!source || !name || !pdf(source) || !relative_name(name)) {
+      ok = 0;
+    }
+    if (ok) {
+      targets[i] = malloc(strlen(directory) + strlen(name) + 2);
+      if (!targets[i]) {
+        ok = 0;
+      }
+    }
+    if (ok) {
+      sprintf(targets[i], "%s/%s", directory, name);
+      ok = copy_pdf(source, targets[i]);
+    }
+    free(source);
+    free(name);
+  }
+  for (size_t i = 0; targets && i < files.heap->length; i++) {
+    if (targets[i]) {
+      if (!ok) {
+        unlink(targets[i]);
+        for (char *p = targets[i] + strlen(targets[i]);
+             p > targets[i] + strlen(directory); p--) {
+          if (*p == '/') {
+            *p = 0;
+            rmdir(targets[i]);
+          }
+        }
+      }
+      free(targets[i]);
+    }
+  }
+  free(targets);
+  if (!ok) {
+    rmdir(directory);
+    return zx_utf8(r, "{\"error\":\"files\"}");
+  }
+  ZxValue k = zx_utf8(r, "path"), v = zx_utf8(r, directory);
+  return zx_json_stringify(r, zx_object(r, &k, &v, 1));
+}
+
+static ZxValue open_pdf(ZxRuntime *r, ZxValue request) {
+  char *path = text(field(r, request, "path"), 4096);
+  struct stat st;
+  int ok = 0;
+  if (path && path[0] == '/' && !stat(path, &st) &&
+      (S_ISDIR(st.st_mode) || pdf(path))) {
+    char *arguments[] = {"gio", "open", path, NULL};
+    pid_t child;
+    int status;
+    ok = !posix_spawnp(&child, "gio", NULL, NULL, arguments, environ) &&
+         waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+         WEXITSTATUS(status) == 0;
+  }
+  free(path);
+  return zx_utf8(r, ok ? "{\"opened\":true}" : "{\"opened\":false}");
+}
+#endif
 static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
   (void)state;
   ZxValue request = field(runtime, zx_json_parse(runtime, input, 1), "value");
   ZxValue op = field(runtime, request, "op");
+#ifndef __EMSCRIPTEN__
+  if (equal(op, "collect")) {
+    return collect(runtime, request);
+  }
+  if (equal(op, "open")) {
+    return open_pdf(runtime, request);
+  }
+#endif
   if (op.type == ZX_STRING && op.heap->length == 4 && op.heap->text[0] == 'b' &&
       op.heap->text[1] == 'o' && op.heap->text[2] == 'o' && op.heap->text[3] == 'k') {
     return zx_print_book(runtime, request);
