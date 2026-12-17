@@ -90,6 +90,7 @@ export interface BookRuleSection {
   lines: number;
   /** Row pitch in millimetres; defaults to the free height divided by the rows. */
   spacing?: number;
+  body?: string;
   /** Checklist rows drawn with 3 mm checkboxes. */
   tasks?: BookRuleTask[];
   /** Split the section into ruled and checkbox columns with subheaders. */

@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='diary-print-rules-') as scratch:
     pdf,preview=map(Path,result.stdout.splitlines())
     try:
         text=subprocess.check_output(['pdftotext',str(pdf),'-'],text=True)
-        for word in ['Garden','2026-12-16','Notes','Tasks','Water','the','vegetable','garden','carefully','Plant','café','Bring','seeds']: assert word in text, (word,text)
+        for word in ['Garden','2026-12-16','Notes','Tasks','Water','the','vegetable','garden','carefully','Plant','café','Bring','seeds','Morning','river','breakfast']: assert word in text, (word,text)
         info=subprocess.check_output(['pdfinfo',str(pdf)],text=True)
         assert '420.945 x 595.276' in info, info
         subprocess.run(['pdftoppm','-scale-to','1024','-png','-singlefile',str(pdf),str(Path(scratch)/'page')],check=True)

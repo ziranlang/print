@@ -19,6 +19,11 @@ using 3.3–2.4 mm text. Content that cannot fit fails export explicitly;
 task text and column labels are never silently truncated. Increase the row
 spacing or available checklist width for longer entries.
 
+`body` is written text placed on the section's ruled rows (the notes column
+when split), wrapped at measured UTF-8 boundaries in text up to 3.3 mm. Text
+that needs more rows than `lines` fails export; split long text across
+sections.
+
 Run `python3 modules/print/test-rules.py` from the SDK root to check actual
 PDF text, dimensions, preview, invalid bounds and ruling. It uses the existing
 Printing font resource and requires Cairo, FreeType, GdkPixbuf, AVIF, Poppler

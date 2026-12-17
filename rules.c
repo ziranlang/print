@@ -1,5 +1,6 @@
 #include "rules.h"
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -108,78 +109,90 @@ static int moon(PrintRulePainter *p, double x, double y, double phase, int south
 }
 
 /* Wrap UTF-8 at measured word/codepoint boundaries without dropping words. */
+static size_t wrap(PrintRulePainter *p, const char *s, double span, double size,
+                   size_t limit, char *copy, char *wrapped) {
+  size_t count = 0, used = 0;
+  const char *start = s;
+  while (*start) {
+    const char *end = start, *space = NULL;
+    while (*end && *end != '\n' && *end != '\r') {
+      const char *next = end + 1;
+      while (((unsigned char)*next & 0xc0) == 0x80) {
+        next++;
+      }
+      size_t bytes = (size_t)(next - start);
+      memcpy(copy, start, bytes);
+      copy[bytes] = 0;
+      double advance = p->measure(p->host, copy, size);
+      if (!isfinite(advance) || advance < 0) {
+        return SIZE_MAX;
+      }
+      if (advance > span) {
+        if (space && space > start) {
+          end = space;
+        }
+        if (end == start) {
+          return SIZE_MAX;
+        }
+        break;
+      }
+      if (*end == ' ' || *end == '\t') {
+        space = end;
+      }
+      end = next;
+    }
+    if (++count > limit) {
+      return SIZE_MAX;
+    }
+    size_t bytes = (size_t)(end - start);
+    memcpy(wrapped + used, start, bytes);
+    used += bytes;
+    wrapped[used++] = 0;
+    if (*end == '\r' && end[1] == '\n') {
+      end++;
+    }
+    if (*end == '\n' || *end == '\r') {
+      end++;
+    } else {
+      while (*end == ' ' || *end == '\t') {
+        end++;
+      }
+    }
+    start = end;
+  }
+  return count;
+}
+
+static int wrap_buffers(const char *s, char **copy, char **wrapped) {
+  size_t length = strlen(s);
+  if (length > 65536) {
+    return 0;
+  }
+  *copy = malloc(length + 1);
+  *wrapped = malloc(length * 2 + 2);
+  if (!*copy || !*wrapped) {
+    free(*copy);
+    free(*wrapped);
+    return 0;
+  }
+  return 1;
+}
+
 static int task_text(PrintRulePainter *p, const char *s, double x, double y,
                      double span, double pitch) {
   if (!s || !*s) {
     return 1;
   }
-  size_t length = strlen(s);
-  if (length > 65536 || span <= 0 || pitch <= 0) {
-    return 0;
-  }
-  char *copy = malloc(length + 1), *wrapped = malloc(length * 2 + 2);
-  if (!copy || !wrapped) {
-    free(copy);
-    free(wrapped);
+  char *copy, *wrapped;
+  if (span <= 0 || pitch <= 0 || !wrap_buffers(s, &copy, &wrapped)) {
     return 0;
   }
   int ok = 0;
   for (int step = 0; step <= 9 && !ok; step++) {
     double size = 3.3 - step * .1, leading = size * 1.15;
     size_t limit = (size_t)fmax(0, floor((.72 * pitch - .8) / leading));
-    size_t count = 0, used = 0;
-    const char *start = s;
-    int fits = 1;
-    while (*start && fits) {
-      const char *end = start, *space = NULL;
-      while (*end && *end != '\n' && *end != '\r') {
-        const char *next = end + 1;
-        while (((unsigned char)*next & 0xc0) == 0x80) {
-          next++;
-        }
-        size_t bytes = (size_t)(next - start);
-        memcpy(copy, start, bytes);
-        copy[bytes] = 0;
-        double advance = p->measure(p->host, copy, size);
-        if (!isfinite(advance) || advance < 0) {
-          fits = 0;
-          break;
-        }
-        if (advance > span) {
-          if (space && space > start) {
-            end = space;
-          }
-          if (end == start) {
-            fits = 0;
-          }
-          break;
-        }
-        if (*end == ' ' || *end == '\t') {
-          space = end;
-        }
-        end = next;
-      }
-      if (!fits || ++count > limit) {
-        fits = 0;
-        break;
-      }
-      size_t bytes = (size_t)(end - start);
-      memcpy(wrapped + used, start, bytes);
-      used += bytes;
-      wrapped[used++] = 0;
-      if (*end == '\r' && end[1] == '\n') {
-        end++;
-      }
-      if (*end == '\n' || *end == '\r') {
-        end++;
-      } else {
-        while (*end == ' ' || *end == '\t') {
-          end++;
-        }
-      }
-      start = end;
-    }
-    if (fits) {
+    size_t count = wrap(p, s, span, size, limit, copy, wrapped);
+    if (count != SIZE_MAX) {
       ok = 1;
       const char *row = wrapped;
       for (size_t i = 0; i < count && ok; i++) {
@@ -189,6 +202,29 @@ static int task_text(PrintRulePainter *p, const char *s, double x, double y,
       }
       break;
     }
+  }
+  free(copy);
+  free(wrapped);
+  return ok;
+}
+
+static int body_text(PrintRulePainter *p, const char *s, double x, double first,
+                     double span, double pitch, int rows, double bottom) {
+  if (!s || !*s) {
+    return 1;
+  }
+  char *copy, *wrapped;
+  if (span <= 0 || pitch <= 0 || rows <= 0 || !wrap_buffers(s, &copy, &wrapped)) {
+    return 0;
+  }
+  double size = fmin(3.3, pitch * .62);
+  size_t count = wrap(p, s, span, size, (size_t)rows, copy, wrapped);
+  int ok = count != SIZE_MAX;
+  const char *row = wrapped;
+  for (size_t i = 0; ok && i < count; i++) {
+    double baseline = first + pitch * (double)i - .8 * 25.4 / 72;
+    ok = baseline <= bottom && text(p, row, x, baseline, span, size, 0);
+    row += strlen(row) + 1;
   }
   free(copy);
   free(wrapped);
@@ -226,7 +262,8 @@ static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
   if (rows > 1000) {
     return 0;
   }
-  char *heading = NULL, *date = NULL, *columns = NULL, *notes = NULL, *label = NULL;
+  char *heading = NULL, *date = NULL, *columns = NULL, *notes = NULL, *label = NULL,
+       *body = NULL;
   int ok = 0;
   ZxValue v = field(r, s, "heading");
   if (v.type == ZX_STRING) {
@@ -247,6 +284,10 @@ static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
   v = field(r, s, "tasksLabel");
   if (v.type == ZX_STRING) {
     label = zx_to_utf8(r, v);
+  }
+  v = field(r, s, "body");
+  if (v.type == ZX_STRING) {
+    body = zx_to_utf8(r, v);
   }
   int split = columns && !strcmp(columns, "notes_tasks"),
       hasmoon = phase >= 0 && phase <= 1;
@@ -307,6 +348,9 @@ static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
         goto restore;
       }
     }
+    if (!body_text(p, body, x, top + labelBand + lp * .72, lw, lp, (int)lines, bottom)) {
+      goto restore;
+    }
     for (size_t i = 0; i < rows; i++) {
       double yy = top + labelBand + rp * (i + .72);
       if (yy > bottom) {
@@ -330,6 +374,9 @@ static int section(ZxRuntime *r, ZxValue s, double pw, double ph, int southern,
         goto restore;
       }
     }
+    if (!body_text(p, body, x, top + pitch * .72, w, pitch, (int)lines, bottom)) {
+      goto restore;
+    }
     for (size_t i = 0; i < rows; i++) {
       double yy = top + pitch * (lines + i + .72);
       if (yy > bottom) {
@@ -351,6 +398,7 @@ done:
   free(columns);
   free(notes);
   free(label);
+  free(body);
   return ok;
 }
 

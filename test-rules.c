@@ -28,6 +28,7 @@ int main(int argc, char **argv) {
       "{\"pages\":[{\"caption\":\"\",\"rules\":[{\"x\":14,\"y\":12,\"width\":122.5,"
       "\"height\":190,\"heading\":\"Garden\",\"date\":\"2026-12-16\",\"moon\":0.25,"
       "\"lines\":20,\"spacing\":14,\"columns\":\"notes_tasks\",\"notesShare\":0.6,"
+      "\"body\":\"Morning walk along the quiet river before breakfast\","
       "\"notesLabel\":"
       "\"Notes\",\"tasksLabel\":\"Tasks\",\"tasks\":[{\"text\":\"Water the vegetable "
       "garden carefully\",\"checked\":"

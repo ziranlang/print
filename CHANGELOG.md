@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Write `body` text onto a ruled section's rows, wrapped at measured UTF-8
+  boundaries, so apps can print existing entries on their own pages.
+
 - Open the PDF viewer and print dialog through the host's bounded main-thread
   rendezvous, so a ZX runtime thread never times out against a waiting UI.
 
