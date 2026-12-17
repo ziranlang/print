@@ -2,6 +2,7 @@
 #include "zx/heap.h"
 #include "zx/json.h"
 #include "rules.h"
+#include "art.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +10,7 @@
 typedef struct {
   ZxRuntime *runtime;
   ZxJavaService *java;
-  jmethodID font, preview, measure;
+  jmethodID font, preview, measure, image, clear_images;
   unsigned char *bytes;
   size_t length;
   int base, id;
@@ -44,6 +45,7 @@ typedef struct {
   ZxValue commands;
   size_t count, budget;
   int failed;
+  int image_count;
 } RuleOutput;
 
 static int emit(void *opaque, const PrintRuleCommand *cmd) {
@@ -86,6 +88,76 @@ static double measure(void *opaque, const char *text, double size) {
   return width;
 }
 
+static int art_emit(void *opaque, const PrintArtCommand *cmd) {
+  RuleOutput *out = opaque;
+  if (out->count >= out->budget) {
+    return 0;
+  }
+  ZxRuntime *r = out->print->runtime;
+  ZxValue v[] = {zx_number(cmd->op),
+                 zx_number(cmd->a),
+                 zx_number(cmd->b),
+                 zx_number(cmd->c),
+                 zx_number(cmd->d),
+                 zx_number(cmd->e),
+                 zx_utf8(r, cmd->text ? cmd->text : ""),
+                 zx_number(cmd->f)};
+  zx_set(r, out->commands, zx_number(out->count++), zx_array(r, v, 8));
+  return 1;
+}
+
+static int art_image(void *opaque, ZxValue value, double *width, double *height) {
+  RuleOutput *out = opaque;
+  Print *p = out->print;
+  ZxRuntime *r = p->runtime;
+  JNIEnv *env = out->env;
+  ZxValue resource = field(r, value, "__ziranResource"),
+          image = field(r, value, "__ziranImage");
+  const unsigned char *bytes = NULL;
+  size_t length = 0;
+  const char *mime = NULL;
+  int edge = 0;
+  if (resource.type == ZX_NUMBER && isfinite(resource.number) && resource.number >= 0 &&
+      resource.number < r->program.resource_count &&
+      floor(resource.number) == resource.number) {
+    const ZxResource *source = &r->program.resources[(uint32_t)resource.number];
+    bytes = source->bytes;
+    length = source->length;
+    mime = source->mime;
+  } else if (image.type == ZX_NUMBER && isfinite(image.number) && image.number > 0 &&
+             image.number <= 2147483647 && floor(image.number) == image.number) {
+    const ZxImageProvider *provider = zx_image_provider_for(r, (int)image.number);
+    if (provider && !provider->load(provider->host, (int)image.number, &bytes, &length,
+                                    &mime, &edge)) {
+      bytes = NULL;
+    }
+  }
+  if (!bytes || !length || length > 32u * 1024u * 1024u) {
+    return -1;
+  }
+  jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
+  if (!array) {
+    return -1;
+  }
+  (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
+  jstring format = (*env)->NewStringUTF(env, mime ? mime : "");
+  if (!format) {
+    (*env)->DeleteLocalRef(env, array);
+    return -1;
+  }
+  jlong packed = (*env)->CallLongMethod(env, p->java->object, p->image, array, format);
+  (*env)->DeleteLocalRef(env, format);
+  (*env)->DeleteLocalRef(env, array);
+  if ((*env)->ExceptionCheck(env)) {
+    (*env)->ExceptionClear(env);
+    out->failed = 1;
+    return -1;
+  }
+  *width = (uint64_t)packed >> 32;
+  *height = (uint64_t)packed & 0xffffffffu;
+  return (*width > 0 && *height > 0) ? out->image_count++ : -1;
+}
+
 static int flag(ZxRuntime *r, ZxValue object, const char *name) {
   ZxValue value = field(r, object, name);
   return value.type == ZX_BOOLEAN && value.number;
@@ -107,26 +179,44 @@ static int rules(Print *p, JNIEnv *env, ZxValue request) {
   double width = (wide ? long_edge : short_edge) / (booklet ? 2 : 1),
          height = wide ? short_edge : long_edge;
   ZxValue southern = field(r, layout, "moonSouthern");
+  (*env)->CallVoidMethod(env, p->java->object, p->clear_images);
   size_t total = 0;
+  int image_count = 0;
   for (size_t i = 0; i < pages.heap->length; i++) {
     ZxValue page = pages.heap->items[i], sections = field(r, page, "rules");
-    if (sections.type == ZX_VOID || flag(r, page, "blank")) {
+    if (flag(r, page, "blank")) {
       continue;
     }
-    if (sections.type != ZX_ARRAY) {
+    if (sections.type != ZX_VOID && sections.type != ZX_ARRAY) {
       return 0;
     }
     RuleOutput out = {.print = p,
                       .env = env,
                       .commands = zx_array(r, NULL, 0),
-                      .budget = 250000 - total};
-    zx_set(r, page, zx_utf8(r, "__ruleOps"), out.commands);
-    PrintRulePainter painter = {.host = &out, .emit = emit, .measure = measure};
-    if (!zx_print_rules(r, sections, width, height,
-                        !(southern.type == ZX_BOOLEAN && !southern.number), &painter) ||
-        out.failed) {
+                      .budget = 250000 - total,
+                      .image_count = image_count};
+    int ok;
+    if (sections.type == ZX_ARRAY) {
+      zx_set(r, page, zx_utf8(r, "__ruleOps"), out.commands);
+      PrintRulePainter painter = {&out, emit, measure};
+      ok = zx_print_rules(r, sections, width, height,
+                          !(southern.type == ZX_BOOLEAN && !southern.number), &painter);
+    } else {
+      zx_set(r, page, zx_utf8(r, "__artOps"), out.commands);
+      PrintArtPainter painter = {&out, art_emit, measure, art_image};
+      ZxValue folio = field(r, page, "folio");
+      double label = folio.type == ZX_NUMBER && isfinite(folio.number) ? folio.number
+                                                                       : (double)i + 1;
+      if (label < 1 || label > 100000) {
+        return 0;
+      }
+      ok = zx_print_art(r, page, width * 72 / 25.4, height * 72 / 25.4, (int)label,
+                        layout.type != ZX_OBJECT, booklet, &painter);
+    }
+    if (!ok || out.failed) {
       return 0;
     }
+    image_count = out.image_count;
     total += out.count;
   }
   return 1;
@@ -166,14 +256,23 @@ static ZxValue call(ZxRuntime *r, void *opaque, ZxValue input) {
     }
   }
   ZxValue op = field(r, request, "op");
-  if (op.type == ZX_STRING && op.heap->length == 4 && op.heap->text[0] == 'b' &&
-      op.heap->text[1] == 'o' && op.heap->text[2] == 'o' && op.heap->text[3] == 'k') {
+  int book = op.type == ZX_STRING && op.heap->length == 4 && op.heap->text[0] == 'b' &&
+             op.heap->text[1] == 'o' && op.heap->text[2] == 'o' &&
+             op.heap->text[3] == 'k';
+  if (book) {
     if (font.type == ZX_VOID || !rules(p, env, request)) {
-      return zx_utf8(r, "{\"error\":\"rules\"}");
+      if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+      }
+      (*env)->CallVoidMethod(env, p->java->object, p->clear_images);
+      return zx_utf8(r, "{\"error\":\"render\"}");
     }
     input = zx_json_stringify(r, request);
   }
   ZxValue reply = zx_java_call(r, p->java, input);
+  if (book) {
+    (*env)->CallVoidMethod(env, p->java->object, p->clear_images);
+  }
   ZxValue result = field(r, zx_json_parse(r, reply, 1), "value");
   ZxValue preview = field(r, result, "previewReady");
   if (preview.type == ZX_BOOLEAN && preview.number) {
@@ -232,9 +331,11 @@ void zx_print_prepare(ZxRuntime *r, void *platform) {
   jclass type = (*env)->GetObjectClass(env, p->java->object);
   p->font = (*env)->GetMethodID(env, type, "setFont", "([B)V");
   p->preview = (*env)->GetMethodID(env, type, "takePreview", "()[B");
+  p->image = (*env)->GetMethodID(env, type, "setImage", "([BLjava/lang/String;)J");
+  p->clear_images = (*env)->GetMethodID(env, type, "clearImages", "()V");
   p->measure = (*env)->GetMethodID(env, type, "measure", "(Ljava/lang/String;D)D");
   (*env)->DeleteLocalRef(env, type);
-  if (!p->font || !p->preview || !p->measure) {
+  if (!p->font || !p->preview || !p->measure || !p->image || !p->clear_images) {
     zx_error("invalid Android print service");
   }
   p->base = zx_image_provider(r, load, loaded, p);

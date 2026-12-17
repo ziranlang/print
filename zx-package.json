@@ -20,7 +20,9 @@
       "android.c",
       "java/Print.java",
       "rules.c",
-      "rules.h"
+      "rules.h",
+      "art.c",
+      "art.h"
     ],
     "link_service": true
   },

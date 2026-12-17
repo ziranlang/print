@@ -1,5 +1,6 @@
 #include "book.h"
 #include "rules.h"
+#include "art.h"
 #include "zx/json.h"
 
 #include <math.h>
@@ -19,7 +20,7 @@
 #include <unistd.h>
 
 static ZxValue field(ZxRuntime *r, ZxValue object, const char *key) {
-  return zx_get(r, object, zx_utf8(r, key));
+  return object.type == ZX_OBJECT ? zx_get(r, object, zx_utf8(r, key)) : zx_void();
 }
 
 static double number(ZxRuntime *r, ZxValue object, const char *key, double initial) {
@@ -154,69 +155,6 @@ static void draw_image(cairo_t *draw, cairo_surface_t *surface, double x, double
   cairo_set_source_surface(draw, surface, 0, 0);
   cairo_paint(draw);
   cairo_restore(draw);
-}
-
-/* Wrap at words when possible, at Unicode character boundaries otherwise. */
-static int caption(cairo_t *draw, const char *text, double x, double y, double width,
-                   double height, double size, int paint) {
-  cairo_set_font_size(draw, size);
-  int lines = 0;
-  while (*text) {
-    size_t end = 0, fit = 0, space = 0;
-    while (text[end] && text[end] != '\n') {
-      end++;
-      while (((unsigned char)text[end] & 0xc0) == 0x80) {
-        end++;
-      }
-      char *line = strndup(text, end);
-      if (!line) {
-        return 0;
-      }
-      cairo_text_extents_t extents;
-      cairo_text_extents(draw, line, &extents);
-      free(line);
-      if (extents.x_advance > width && fit) {
-        break;
-      }
-      fit = end;
-      if (text[end - 1] == ' ') {
-        space = end;
-      }
-    }
-    if (text[fit] && text[fit] != '\n' && space) {
-      fit = space;
-    }
-    if (!fit && *text != '\n') {
-      return 0;
-    }
-    lines++;
-    if (lines * size * 1.4 > height) {
-      return 0;
-    }
-    if (paint) {
-      size_t ink = fit;
-      while (ink && text[ink - 1] == ' ') {
-        ink--;
-      }
-      char *line = strndup(text, ink);
-      if (!line) {
-        return 0;
-      }
-      cairo_text_extents_t extents;
-      cairo_text_extents(draw, line, &extents);
-      cairo_move_to(draw, x + (width - extents.x_advance) / 2, y + lines * size * 1.4);
-      cairo_show_text(draw, line);
-      free(line);
-    }
-    text += fit;
-    if (*text == '\n') {
-      text++;
-    }
-    while (*text == ' ') {
-      text++;
-    }
-  }
-  return lines ? lines : 1;
 }
 
 static int flag(ZxRuntime *r, ZxValue object, const char *name) {
@@ -377,310 +315,66 @@ static int render_rules(ZxRuntime *r, cairo_t *draw, ZxValue rules,
   return ok;
 }
 
-/* Two fine rules and a sprig on the axis of each leaf. */
-static void sprig(cairo_t *cr, double x, double y) {
-  cairo_save(cr);
-  cairo_translate(cr, x, y);
-  cairo_set_source_rgb(cr, .66, .48, .24);
-  cairo_set_line_width(cr, .65);
-  for (int i = -1; i <= 1; i += 2) {
-    cairo_move_to(cr, 16 * i, 0);
-    cairo_line_to(cr, 58 * i, 0);
+/* Host operations for the shared C99 book painter. Only one decoded surface is
+ * needed: the painter emits each image immediately after requesting it. */
+typedef struct {
+  ZxRuntime *runtime;
+  cairo_t *draw;
+  cairo_surface_t *image;
+  int embed;
+} ArtHost;
+
+static int art_image(void *opaque, ZxValue value, double *w, double *h) {
+  ArtHost *host = opaque;
+  if (host->image) {
+    cairo_surface_destroy(host->image);
   }
-  cairo_stroke(cr);
-  cairo_set_source_rgb(cr, .15, .34, .26);
-  for (int i = -1; i <= 1; i++) {
-    cairo_save(cr);
-    cairo_rotate(cr, i * 1.08);
-    cairo_move_to(cr, 0, 3);
-    cairo_curve_to(cr, -4, 0, -2.5, -4, 0, -7);
-    cairo_curve_to(cr, 2.5, -4, 4, 0, 0, 3);
-    cairo_fill(cr);
-    cairo_restore(cr);
+  host->image = image(resource(host->runtime, value), host->embed);
+  if (!host->image) {
+    return -1;
   }
-  cairo_restore(cr);
+  *w = cairo_image_surface_get_width(host->image);
+  *h = cairo_image_surface_get_height(host->image);
+  return 0;
 }
 
-static double text_height(cairo_t *draw, const char *str, double width, double size) {
-  return caption(draw, str, 0, 0, width, 100000, size, 0) * size * 1.4;
+static double art_measure(void *opaque, const char *text, double size) {
+  return rule_measure(((ArtHost *)opaque)->draw, text, size);
 }
 
-/* Keep type clear of the fold. Balance the last line without changing leading. */
-static void set_block(cairo_t *draw, const char *str, double width, double y,
-                      double size, double span) {
-  double height = text_height(draw, str, span, size);
-  if (height > size * 1.5 && !strchr(str, '\n')) {
-    while (span > width * .62 && text_height(draw, str, span - 5, size) <= height) {
-      span -= 5;
+static int art_emit(void *opaque, const PrintArtCommand *cmd) {
+  ArtHost *host = opaque;
+  cairo_t *draw = host->draw;
+  if (cmd->op <= 13) {
+    if (cmd->op == 7) {
+      cairo_arc(draw, cmd->a, cmd->b, cmd->c, cmd->d, cmd->e);
+      return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
     }
+    PrintRuleCommand rule = {cmd->op, cmd->a, cmd->b,   cmd->c,
+                             cmd->d,  cmd->e, cmd->text};
+    return rule_emit(draw, &rule);
   }
-  caption(draw, str, (width - span) / 2, y - size * .34, span, height + 1, size, 1);
-}
-
-/* Reserve space for stacked captions before scaling the illustration. A
- * chapter heading and its prose are a single story, not parallel captions. */
-static double booklet_art_height(cairo_t *draw, const char *heading, const char *text,
-                                 double width, double height, int chapter) {
-  if (chapter || (!heading && !strchr(text, '\n')) || !*text) {
-    return height * .71;
-  }
-  int rows = heading ? 2 : 1;
-  for (const char *p = text; *p && rows < 4; p++) {
-    if (*p == '\n') {
-      rows++;
-    }
-  }
-  /* Keep at least 12 pt body type where possible, accounting for wrapped
-   * translations and the larger first line of an illustrated cover. */
-  double span = width * .856;
-  double required = text_height(draw, text, span, 12);
-  if (heading) {
-    required += text_height(draw, heading, span, 25) + 10;
-  }
-  double box = height * (rows > 3 ? .49 : .62);
-  return fmin(box, fmax(height * .3, height - 65 - 27 - required));
-}
-
-static int book_text(cairo_t *draw, const char *heading, const char *text, double width,
-                     double height, double bottom, int folio, int cover,
-                     int hide_folio) {
-  const double span = width * .856;
-  double title = cover ? 32 : 23, size = bottom > 0 ? 19 : 16;
-  double available = height - bottom - 65;
-  double header, body;
-  for (;;) {
-    header = heading ? text_height(draw, heading, span, title) : 0;
-    body = *text ? text_height(draw, text, span, size) : 0;
-    if (header + body + (header && body ? 10 : 0) <= available - 27) {
-      break;
-    }
-    if (size <= 8) {
+  switch (cmd->op) {
+  case 14:
+    if (!host->image) {
       return 0;
     }
-    size -= .5;
-    title -= .5;
-  }
-  double y =
-      bottom + (available - header - body - (header && body ? 10 : 0) - 27) * .48 + 12;
-  sprig(draw, width / 2, y + 5);
-  y += 27;
-  if (heading) {
-    cairo_set_source_rgb(draw, .10, .29, .22);
-    set_block(draw, heading, width, y, title, span);
-    y += header + 10;
-  }
-  cairo_set_source_rgb(draw, .16, .14, .11);
-  if (*text) {
-    set_block(draw, text, width, y, size, span);
-  }
-  if (!cover && !hide_folio) {
-    char digits[24];
-    snprintf(digits, sizeof digits, "%d", folio);
-    cairo_set_source_rgb(draw, .16, .32, .25);
-    set_block(draw, digits, width, height - 36, 11, span);
-    cairo_set_source_rgb(draw, .66, .48, .24);
-    cairo_set_line_width(draw, .55);
-    for (int d = -1; d <= 1; d += 2) {
-      cairo_move_to(draw, width / 2 + 17 * d, height - 28);
-      cairo_line_to(draw, width / 2 + 35 * d, height - 28);
-    }
-    cairo_stroke(draw);
-  }
-  return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
-}
-
-/* Two columns of independently captioned illustrations. Reserve equal art
- * height within each row, including when the last item stands alone. */
-static int picture_grid(ZxRuntime *r, cairo_t *draw, ZxValue items, const char *title,
-                        const Layout *layout, int folio) {
-  const double mm = 72.0 / 25.4;
-  double width = layout->page_width, height = layout->page_height;
-  size_t count = items.heap->length;
-  double cell = width * .445, span = cell - 4 * mm;
-  double pitch = (height - 29 * mm) / ((count + 1) / 2);
-  cairo_set_source_rgb(draw, .13, .31, .25);
-  cairo_set_font_size(draw, 5 * mm);
-  cairo_text_extents_t extents;
-  cairo_text_extents(draw, title, &extents);
-  double heading = 5 * mm * fmin(1, width * .86 / fmax(1, extents.x_advance));
-  if (!caption(draw, title, 0, 10 * mm - heading * 1.4, width, 10 * mm, heading, 1)) {
+    draw_image(draw, host->image, cmd->a, cmd->b, cmd->c, cmd->d);
+    break;
+  case 15:
+    cairo_curve_to(draw, cmd->a, cmd->b, cmd->c, cmd->d, cmd->e, cmd->f);
+    break;
+  case 16:
+    cairo_set_source_rgba(draw, cmd->a, cmd->b, cmd->c, cmd->d);
+    break;
+  case 17:
+    cairo_rotate(draw, cmd->a);
+    break;
+  case 18:
+    cairo_new_sub_path(draw);
+    break;
+  default:
     return 0;
-  }
-  for (size_t first = 0; first < count; first += 2) {
-    int n = first + 1 < count ? 2 : 1;
-    double top = 14 * mm + pitch * (first / 2);
-    char *labels[2] = {NULL, NULL};
-    int ok = 1;
-    for (int i = 0; i < n; i++) {
-      ZxValue value = field(r, items.heap->items[first + i], "caption");
-      if (value.type != ZX_STRING || !(labels[i] = zx_to_utf8(r, value))) {
-        ok = 0;
-      }
-    }
-    double size = 4.2 * mm, space = 0;
-    while (ok) {
-      double used = 0;
-      for (int i = 0; i < n; i++) {
-        used = fmax(used, text_height(draw, labels[i], span, size));
-      }
-      space = pitch - 4 * mm - used;
-      if (space >= pitch * .37) {
-        break;
-      }
-      size -= .1 * mm;
-      if (size < 2.65 * mm) {
-        ok = 0;
-      }
-    }
-    for (int i = 0; ok && i < n; i++) {
-      ZxValue item = items.heap->items[first + i];
-      cairo_surface_t *art =
-          image(resource(r, field(r, item, "picture")), !layout->preview);
-      if (!art) {
-        ok = 0;
-        break;
-      }
-      double x = width / 2 + (i - (n - 1) * .5) * cell;
-      double w = cairo_image_surface_get_width(art),
-             h = cairo_image_surface_get_height(art);
-      double scale = fmin((cell - 5 * mm) / w, space / h);
-      draw_image(draw, art, x - w * scale / 2, top + (space - h * scale) / 2, w * scale,
-                 h * scale);
-      cairo_surface_destroy(art);
-      cairo_set_source_rgb(draw, .16, .14, .11);
-      ok = caption(draw, labels[i], x - span / 2, top + space, span, pitch - space,
-                   size, 1);
-    }
-    free(labels[0]);
-    free(labels[1]);
-    if (!ok) {
-      return 0;
-    }
-  }
-  if (folio) {
-    char digits[24];
-    snprintf(digits, sizeof digits, "%d", folio);
-    cairo_set_source_rgb(draw, .16, .32, .25);
-    set_block(draw, digits, width, height - 36, 11, span);
-  }
-  return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
-}
-
-/* Poster coordinates use millimetres from the top left of the sheet. The
- * background covers the printable area. Each layer fits inside its own box. */
-static int poster_image(ZxRuntime *r, cairo_t *draw, ZxValue item, double x, double y,
-                        double w, double h, int cover, int embed) {
-  if (w <= 0 || h <= 0) {
-    return 0;
-  }
-  cairo_surface_t *art = image(resource(r, field(r, item, "picture")), embed);
-  if (!art) {
-    return 0;
-  }
-  double iw = cairo_image_surface_get_width(art),
-         ih = cairo_image_surface_get_height(art);
-  double scale = cover ? fmax(w / iw, h / ih) : fmin(w / iw, h / ih);
-  iw *= scale;
-  ih *= scale;
-  draw_image(draw, art, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
-  cairo_surface_destroy(art);
-  return 1;
-}
-
-static int poster_label(ZxRuntime *r, cairo_t *draw, ZxValue label) {
-  double x = number(r, label, "x", 0), y = number(r, label, "y", 0);
-  double w = number(r, label, "width", 0), h = number(r, label, "height", 0);
-  double size = number(r, label, "size", 0);
-  ZxValue value = field(r, label, "caption");
-  if (value.type != ZX_STRING || !value.heap->length || w <= 0 || h <= 0 || size <= 0) {
-    return 0;
-  }
-  char *text = zx_to_utf8(r, value);
-  if (!text) {
-    return 0;
-  }
-  double used = text_height(draw, text, w, size);
-  int ok = used > 0 && used <= h;
-  if (ok) {
-    /* Soft translucent edges, with an opaque enough centre for small type. */
-    ZxValue background = field(r, label, "background");
-    int backing = background.type != ZX_BOOLEAN || background.number;
-    for (int i = 0; backing && i < 5; i++) {
-      double inset = i * .3;
-      double radius = fmin(6, fmin(w, h) / 2);
-      double edge = fmax(.01, radius - inset);
-      cairo_new_sub_path(draw);
-      cairo_arc(draw, x + w - radius, y + radius, edge, -M_PI_2, 0);
-      cairo_arc(draw, x + w - radius, y + h - radius, edge, 0, M_PI_2);
-      cairo_arc(draw, x + radius, y + h - radius, edge, M_PI_2, M_PI);
-      cairo_arc(draw, x + radius, y + radius, edge, M_PI, 3 * M_PI_2);
-      cairo_close_path(draw);
-      cairo_set_source_rgba(draw, 1, 1, 1, .12 + i * .14);
-      cairo_fill(draw);
-    }
-    double red = .145, green = .306, blue = .251;
-    ZxValue color = field(r, label, "color");
-    if (color.type == ZX_STRING) {
-      char *hex = zx_to_utf8(r, color);
-      unsigned rgb;
-      if (!hex || strlen(hex) != 7 || hex[0] != '#' ||
-          strspn(hex + 1, "0123456789abcdefABCDEF") != 6 ||
-          sscanf(hex + 1, "%x", &rgb) != 1) {
-        free(hex);
-        free(text);
-        return 0;
-      }
-      red = ((rgb >> 16) & 255) / 255.;
-      green = ((rgb >> 8) & 255) / 255.;
-      blue = (rgb & 255) / 255.;
-      free(hex);
-    }
-    cairo_set_source_rgb(draw, red, green, blue);
-    ok = caption(draw, text, x, y + (h - used) / 2 - size * .34, w, h, size, 1);
-  }
-  free(text);
-  return ok;
-}
-
-static int poster_page(ZxRuntime *r, cairo_t *draw, ZxValue page, ZxValue poster,
-                       const Layout *layout) {
-  const double mm = 72.0 / 25.4;
-  double margin = number(r, poster, "margin", 0);
-  double w = layout->page_width / mm - margin * 2;
-  double h = layout->page_height / mm - margin * 2;
-  ZxValue layers = field(r, page, "layers"), labels = field(r, poster, "labels");
-  if (margin < 0 || labels.type != ZX_ARRAY || layers.type != ZX_ARRAY) {
-    return 0;
-  }
-  cairo_scale(draw, mm, mm);
-  cairo_rectangle(draw, margin, margin, w, h);
-  cairo_clip(draw);
-  ZxValue fit = field(r, poster, "fit");
-  int cover = 1;
-  if (fit.type == ZX_STRING) {
-    char *name = zx_to_utf8(r, fit);
-    if (!name || (strcmp(name, "contain") && strcmp(name, "cover"))) {
-      free(name);
-      return 0;
-    }
-    cover = strcmp(name, "contain") != 0;
-    free(name);
-  }
-  if (!poster_image(r, draw, page, margin, margin, w, h, cover, !layout->preview)) {
-    return 0;
-  }
-  for (size_t i = 0; i < layers.heap->length; i++) {
-    ZxValue layer = layers.heap->items[i];
-    if (!poster_image(r, draw, layer, number(r, layer, "x", 0),
-                      number(r, layer, "y", 0), number(r, layer, "width", 0),
-                      number(r, layer, "height", 0), 0, !layout->preview)) {
-      return 0;
-    }
-  }
-  for (size_t i = 0; i < labels.heap->length; i++) {
-    if (!poster_label(r, draw, labels.heap->items[i])) {
-      return 0;
-    }
   }
   return cairo_status(draw) == CAIRO_STATUS_SUCCESS;
 }
@@ -694,115 +388,14 @@ static int render_page(ZxRuntime *r, cairo_t *draw, ZxValue page, int folio,
   if (rules.type == ZX_ARRAY) {
     return render_rules(r, draw, rules, layout);
   }
-  ZxValue poster = field(r, page, "poster");
-  if (poster.type == ZX_OBJECT) {
-    return poster_page(r, draw, page, poster, layout);
+  ArtHost host = {r, draw, NULL, !layout->preview};
+  PrintArtPainter painter = {&host, art_emit, art_measure, art_image};
+  int ok = zx_print_art(r, page, layout->page_width, layout->page_height, folio,
+                        layout->bound, layout->booklet, &painter);
+  if (host.image) {
+    cairo_surface_destroy(host.image);
   }
-  double width = layout->page_width, height = layout->page_height;
-  double left = layout->bound ? (folio % 2 ? 54 : 36) : 0;
-  double span = layout->bound ? width - 90 : width;
-  double top = layout->bound ? 48 : 0;
-  double bottom = layout->bound ? 72 : 0;
-  double footer = layout->bound ? 90 : 21;
-  double gap = layout->bound ? 12 : 0;
-  ZxValue value = field(r, page, "caption");
-  char *text = value.type == ZX_STRING ? zx_to_utf8(r, value) : NULL;
-  if (!text) {
-    return 0;
-  }
-  int ok = 0;
-  ZxValue items = field(r, page, "items");
-  if (items.type == ZX_ARRAY && items.heap->length) {
-    ok = picture_grid(r, draw, items, text, layout,
-                      flag(r, page, "hideFolio") ? 0 : folio);
-    goto done;
-  }
-  ZxValue base = field(r, page, "picture");
-  cairo_surface_t *picture = image(resource(r, base), !layout->preview);
-  const int chapter = flag(r, page, "rightHand");
-  const ZxValue cover_override = field(r, page, "cover");
-  const int cover = cover_override.type == ZX_BOOLEAN
-                        ? cover_override.number != 0
-                        : folio == 1 && !chapter && picture;
-  const int hide_folio = flag(r, page, "hideFolio");
-  const char *heading = NULL;
-  const char *body = text;
-  if (layout->booklet && (chapter || cover)) {
-    heading = text;
-    char *line = strchr(text, '\n');
-    if (line) {
-      *line = 0;
-      body = line + 1;
-    } else {
-      body = text + strlen(text);
-    }
-  }
-  double size = layout->bound ? 20 : fmin(width, height) / 26;
-  if (picture) {
-    double crop = fmax(0.01, fmin(1, number(r, page, "crop", 1)));
-    double pw = cairo_image_surface_get_width(picture);
-    double ph = cairo_image_surface_get_height(picture) * crop;
-    double box = 530;
-    if (layout->booklet) {
-      box = booklet_art_height(draw, heading, body, width, height, chapter);
-    } else if (!layout->bound) {
-      /* Only the lines actually needed for text reduce the painting area. */
-      double lines = 1;
-      while (lines < 7 &&
-             !caption(draw, text, 0, 0, span, lines * size * 1.4, size, 0)) {
-        lines++;
-      }
-      box = fmax(height * .48, height - footer - lines * size * 1.4 - 2);
-    }
-    double scale = fmin(span / pw, box / ph);
-    double x = left + (span - pw * scale) / 2;
-    bottom = top + ph * scale;
-    draw_image(draw, picture, x, top, pw * scale, ph * scale);
-    cairo_surface_destroy(picture);
-    ZxValue layers = field(r, page, "layers");
-    if (layers.type == ZX_ARRAY) {
-      for (size_t i = 0; i < layers.heap->length; i++) {
-        ZxValue layer = layers.heap->items[i];
-        picture = image(resource(r, field(r, layer, "picture")), !layout->preview);
-        if (!picture) {
-          goto done;
-        }
-        draw_image(draw, picture, x + number(r, layer, "x", 0) * scale,
-                   top + number(r, layer, "y", 0) * scale,
-                   number(r, layer, "width", 0) * scale,
-                   number(r, layer, "height", 0) * scale);
-        cairo_surface_destroy(picture);
-      }
-    }
-  } else if (base.type != ZX_VOID) {
-    goto done;
-  }
-  if (layout->booklet) {
-    ok =
-        book_text(draw, heading, body, width, height, bottom, folio, cover, hide_folio);
-    goto done;
-  }
-  cairo_set_source_rgb(draw, 0.22, 0.19, 0.15);
-  double available = height - bottom - footer;
-  while (size >= 7 &&
-         !caption(draw, text, left, bottom + gap, span, available, size, 0)) {
-    size--;
-  }
-  ok = size >= 7 && caption(draw, text, left, bottom + gap, span, available, size, 1);
-  if (hide_folio) {
-    goto done;
-  }
-  char number_text[24];
-  snprintf(number_text, sizeof number_text, "%d", folio);
-  cairo_set_font_size(draw, 10);
-  cairo_text_extents_t extents;
-  cairo_text_extents(draw, number_text, &extents);
-  cairo_move_to(draw, (width - extents.x_advance) / 2,
-                height - (layout->bound ? 28 : 4));
-  cairo_show_text(draw, number_text);
-done:
-  free(text);
-  return ok && cairo_status(draw) == CAIRO_STATUS_SUCCESS;
+  return ok;
 }
 
 static cairo_status_t append_png(void *data, const unsigned char *bytes,

@@ -4,7 +4,8 @@
     "sources": [
       "native.c",
       "book.c",
-      "rules.c"
+      "rules.c",
+      "art.c"
     ],
     "packages": [
       "cairo-pdf",
@@ -18,7 +19,8 @@
     "sources": [
       "native.c",
       "book.c",
-      "rules.c"
+      "rules.c",
+      "art.c"
     ],
     "adapter": "web.js",
     "register": "zx_print_prepare"
@@ -26,11 +28,19 @@
   "android": {
     "sources": [
       "android.c",
-      "rules.c"
+      "rules.c",
+      "art.c"
     ],
     "java": [
       "java/Print.java"
     ],
-    "providers": [{ "name": "com.ziran.modules.Print$PdfProvider", "authorities": "${applicationId}.ziran.print", "exported": false, "grantUriPermissions": true }]
+    "providers": [
+      {
+        "name": "com.ziran.modules.Print$PdfProvider",
+        "authorities": "${applicationId}.ziran.print",
+        "exported": false,
+        "grantUriPermissions": true
+      }
+    ]
   }
 }

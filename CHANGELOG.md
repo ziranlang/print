@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Paint Android illustrated PDF/preview pages through the same portable C99
+  book, crop, overlay, grid, poster, caption and ornament geometry as Cairo.
+  Load packaged resources and camera image providers; bound encoded storage
+  and decode one bitmap at a time. Preserve explicit image/font failures.
+- Verify book artwork and sheet rotations against the prior Cairo exporter
+  with real PDF raster comparisons.
 - Render native ruled writing sections with separate ISO date headings,
   icon-only Southern moon phases, localized notes/tasks columns, 3 mm
   checkboxes and bounded row counts.

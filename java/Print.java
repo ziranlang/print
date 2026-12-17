@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -38,6 +39,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,11 +54,47 @@ public final class Print {
     private byte[] fontBytes, preview;
     private ByteBuffer sfnt;
     private int cmap;
+    private final ArrayList<byte[]> images = new ArrayList<>();
+    private final ArrayList<String> imageFormats = new ArrayList<>();
+    private long imageBytes;
     private File fontFile;
 
     public Print(Context context, AtomicReference<Activity> window) {
         this.context = context;
         this.window = window;
+    }
+    public synchronized void clearImages() {
+        images.clear();
+        imageFormats.clear();
+        imageBytes = 0;
+    }
+    private static int graySize(byte[] bytes, int offset) {
+        if (bytes.length < 8)
+            throw new IllegalArgumentException("image-gray");
+        return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(offset);
+    }
+    public synchronized long setImage(byte[] bytes, String mime) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        boolean gray = "image/x-ziran-gray".equals(mime);
+        if (gray) {
+            options.outWidth = graySize(bytes, 0);
+            options.outHeight = graySize(bytes, 4);
+        } else {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        }
+        long pixels = (long) options.outWidth * options.outHeight;
+        if (options.outWidth <= 0 || options.outHeight <= 0
+            || pixels > 16L * 1024 * 1024
+            || bytes.length > 128L * 1024 * 1024 - imageBytes)
+            throw new IllegalArgumentException("image-dimensions");
+        if (gray && pixels + 8 != bytes.length)
+            throw new IllegalArgumentException("image-gray");
+        // Retain encoded bytes, decoding one illustration at a time while painting.
+        images.add(bytes);
+        imageFormats.add(mime);
+        imageBytes += bytes.length;
+        return ((long) options.outWidth << 32) | (options.outHeight & 0xffffffffL);
     }
     private int u16(int at) {
         return sfnt.getShort(at) & 65535;
@@ -173,6 +211,7 @@ public final class Print {
         Matrix matrix = new Matrix();
         ArrayDeque<Matrix> matrices = new ArrayDeque<>();
         ArrayDeque<Paint> paints = new ArrayDeque<>();
+        boolean newSubPath = false;
         for (int i = 0; i < ops.length(); i++) {
             JSONArray cmd = ops.getJSONArray(i);
             int op = cmd.getInt(0);
@@ -215,6 +254,18 @@ public final class Print {
                     break;
                 }
                 case 7: {
+                    if (cmd.length() == 8) {
+                        Matrix inverse = new Matrix();
+                        if (!matrix.invert(inverse))
+                            throw new IllegalArgumentException("art-matrix");
+                        path.transform(inverse);
+                        path.arcTo(new RectF(a - d, b - d, a + d, b + d),
+                            (float) Math.toDegrees(e), (float) Math.toDegrees(f - e),
+                            newSubPath);
+                        path.transform(matrix);
+                        newSubPath = false;
+                        break;
+                    }
                     Path arc = new Path();
                     arc.addArc(new RectF(a - d, b - d, a + d, b + d),
                         (float) Math.toDegrees(e), (float) Math.toDegrees(f - e));
@@ -253,6 +304,57 @@ public final class Print {
                     c.restore();
                     break;
                 }
+                case 14: {
+                    int id = Math.round(f);
+                    byte[] bytes = images.get(id);
+                    Bitmap image;
+                    if ("image/x-ziran-gray".equals(imageFormats.get(id))) {
+                        int w = graySize(bytes, 0), h = graySize(bytes, 4);
+                        int[] pixels = new int[w * h];
+                        for (int n = 0; n < pixels.length; n++) {
+                            int v = bytes[8 + n] & 255;
+                            pixels[n] = Color.rgb(v, v, v);
+                        }
+                        image =
+                            Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888);
+                    } else {
+                        image = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    }
+                    if (image == null)
+                        throw new IllegalArgumentException("image-decode");
+                    c.save();
+                    try {
+                        c.concat(matrix);
+                        c.clipRect(a, b, a + d, b + e);
+                        // Crop the uniformly scaled source, preserving its aspect.
+                        float scale = d / image.getWidth();
+                        Paint bitmapInk = new Paint(Paint.FILTER_BITMAP_FLAG);
+                        c.drawBitmap(image, null,
+                            new RectF(a, b, a + d, b + image.getHeight() * scale),
+                            bitmapInk);
+                    } finally {
+                        c.restore();
+                        image.recycle();
+                    }
+                    break;
+                }
+                case 15: {
+                    float[] points = {a, b, d, e, f, (float) cmd.getDouble(7)};
+                    matrix.mapPoints(points);
+                    path.cubicTo(points[0], points[1], points[2], points[3], points[4],
+                        points[5]);
+                    break;
+                }
+                case 16:
+                    ink.setColor(Color.argb(Math.round(e * 255), Math.round(a * 255),
+                        Math.round(b * 255), Math.round(d * 255)));
+                    break;
+                case 17:
+                    matrix.preRotate((float) Math.toDegrees(a));
+                    break;
+                case 18:
+                    newSubPath = true;
+                    break;
                 default:
                     throw new IllegalArgumentException("rule-op");
             }
@@ -264,19 +366,18 @@ public final class Print {
         throws Exception {
         if (page.optBoolean("blank"))
             return;
-        // Unsupported illustration layouts fail explicitly rather than exporting
-        // a PDF that silently drops content.
-        for (String key : new String[] {"picture", "items", "layers", "poster"})
-            if (page.has(key))
-                throw new IllegalArgumentException("android-book-illustrations");
         JSONArray rules = page.optJSONArray("rules");
-        if (rules != null)
+        if (rules != null) {
             ruleOps(c, page.getJSONArray("__ruleOps"));
-        else
-            text(c, page.optString("caption", ""), 12, 20, width - 24, 4.6f, true);
-        if (!page.optBoolean("hideFolio") && !page.optBoolean("cover"))
-            text(c, Integer.toString(page.optInt("folio", folio)), 0, height - 8, width,
-                3, true);
+            if (!page.optBoolean("hideFolio") && !page.optBoolean("cover"))
+                text(c, Integer.toString(page.optInt("folio", folio)), 0, height - 8,
+                    width, 3, true);
+        } else {
+            c.save();
+            c.scale(25.4f / 72, 25.4f / 72);
+            ruleOps(c, page.getJSONArray("__artOps"));
+            c.restore();
+        }
     }
     private File exportRoot() throws Exception {
         File root = new File(context.getCacheDir(), "ziran-print");
@@ -381,6 +482,7 @@ public final class Print {
                 output.delete();
             throw error;
         } finally {
+            clearImages();
             if (doc != null)
                 doc.close();
             if (bitmap != null)
@@ -679,6 +781,7 @@ public final class Print {
         return new JSONObject().put("printed", true).put("preview", true);
     }
     public synchronized void close() {
+        clearImages();
         if (fontFile != null)
             fontFile.delete();
         fontFile = null;

@@ -16,7 +16,10 @@ file to CUPS with `lp -t TITLE -- PATH`, so it prints wherever the desktop's
 default printer is. The browser service can queue a PDF print preview during
 user activation. Android exports ruled PDFs and previews using the supplied
 font and the same C99 rule geometry as Linux, and opens the Android print
-dialog. Illustration book pages report an explicit unsupported error on Android.
+dialog. Illustrated books, grids, crops, overlays and posters share the C99
+layout painter across Linux and Android. Android loads packaged resources and
+image providers, then decodes one bitmap at a time with the platform codec.
+An unavailable image codec reports an export error; artwork is never skipped.
 The portable C99 client uses
 the same request format across hosts.
 
@@ -80,3 +83,7 @@ collects `{path, name}` PDF entries into a native directory while preserving
 their originals. Names are relative PDF paths; `openPrintPdf` uses the platform
 viewer. Android PDF opening requires the module's declared `PdfProvider` in
 the generated application manifest.
+
+Run `python3 modules/print/test-art.py` from the SDK checkout for headless
+illustration PDF and preview regression fixtures. `--baseline PATH` additionally
+compares rendered PDF pixels against a prior `book.c` outside the repository.
