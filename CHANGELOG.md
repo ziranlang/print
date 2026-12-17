@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Open the PDF viewer and print dialog through the host's bounded main-thread
+  rendezvous, so a ZX runtime thread never times out against a waiting UI.
+
 - Preserve full checklist names and multiline notes with measured UTF-8 wrapping.
   Report overflow explicitly instead of silently truncating tasks or labels.
 

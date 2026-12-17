@@ -22,8 +22,6 @@ import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.print.PageRange;
 import android.print.PrintAttributes;
@@ -31,6 +29,7 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.provider.OpenableColumns;
+import com.ziran.app.MainThread;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -40,7 +39,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
@@ -605,22 +603,15 @@ public final class Print {
                             .setDataAndType(uri, "application/pdf")
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.setClipData(ClipData.newRawUri("PDF", uri));
-        CountDownLatch done = new CountDownLatch(1);
         AtomicReference<Exception> failure = new AtomicReference<>();
         Runnable launch = () -> {
             try {
                 activity.startActivity(intent);
             } catch (Exception error) {
                 failure.set(error);
-            } finally {
-                done.countDown();
             }
         };
-        if (Looper.myLooper() == Looper.getMainLooper())
-            launch.run();
-        else
-            new Handler(Looper.getMainLooper()).post(launch);
-        if (!done.await(10, TimeUnit.SECONDS))
+        if (!MainThread.run(launch, 10, TimeUnit.SECONDS))
             throw new IOException("open-timeout");
         if (failure.get() != null)
             throw failure.get();
@@ -702,7 +693,6 @@ public final class Print {
             count = renderer.getPageCount();
         }
         String title = q.optString("title", "Document");
-        CountDownLatch ready = new CountDownLatch(1);
         AtomicReference<Exception> failure = new AtomicReference<>();
         Runnable run = () -> {
             try {
@@ -765,15 +755,9 @@ public final class Print {
                         .build());
             } catch (Exception error) {
                 failure.set(error);
-            } finally {
-                ready.countDown();
             }
         };
-        if (Looper.myLooper() == Looper.getMainLooper())
-            run.run();
-        else
-            new Handler(Looper.getMainLooper()).post(run);
-        if (!ready.await(10, TimeUnit.SECONDS))
+        if (!MainThread.run(run, 10, TimeUnit.SECONDS))
             throw new IllegalStateException("print-timeout");
         if (failure.get() != null)
             throw failure.get();
