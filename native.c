@@ -7,6 +7,7 @@
 extern int zx_print_preview(const char *path, const char *title);
 #else
 #include "services.h"
+#include <glib.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
@@ -168,8 +169,9 @@ static ZxValue collect(ZxRuntime *r, ZxValue request) {
   if (files.type != ZX_ARRAY || !files.heap->length || files.heap->length > 2048) {
     return zx_utf8(r, "{\"error\":\"files\"}");
   }
-  char directory[] = "/tmp/ziran-print-XXXXXX";
-  if (!mkdtemp(directory)) {
+  char *directory = zx_print_export_template("ziran-print-XXXXXX");
+  if (!directory || !mkdtemp(directory)) {
+    g_free(directory);
     return zx_utf8(r, "{\"error\":\"directory\"}");
   }
   char **targets = calloc(files.heap->length, sizeof *targets);
@@ -211,9 +213,11 @@ static ZxValue collect(ZxRuntime *r, ZxValue request) {
   free(targets);
   if (!ok) {
     rmdir(directory);
+    g_free(directory);
     return zx_utf8(r, "{\"error\":\"files\"}");
   }
   ZxValue k = zx_utf8(r, "path"), v = zx_utf8(r, directory);
+  g_free(directory);
   return zx_json_stringify(r, zx_object(r, &k, &v, 1));
 }
 

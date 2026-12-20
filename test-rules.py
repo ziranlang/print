@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build real PDF+preview and inspect text, physical page bounds and ruling."""
 from pathlib import Path
-import re, shlex, subprocess, tempfile
+import os, re, shlex, subprocess, tempfile
 root=Path(__file__).resolve().parents[2]
 sources=[p for m in re.finditer(r'^ZX_(?:CORE|POSIX_HOST)\s*(?::=|\+=)\s*(.+)$',(root/'Makefile').read_text(),re.M) for p in m[1].split()]
 sources += ['src/zx/execute.c','modules/host/services.c','modules/print/native.c','modules/print/book.c','modules/print/art.c','modules/print/rules.c','modules/print/test-rules.c']
@@ -10,8 +10,21 @@ with tempfile.TemporaryDirectory(prefix='diary-print-rules-') as scratch:
     binary=Path(scratch)/'check'
     subprocess.run(['cc','-std=gnu11','-O1','-Isrc','-Imodules/host',*sources,*flags,'-lm','-ldl','-o',str(binary)],cwd=root,check=True)
     font=root.parent/'waozi/printing/print-font.bin'
-    result=subprocess.run([str(binary),str(font)],cwd=root,text=True,stdout=subprocess.PIPE,check=True)
-    pdf,preview=map(Path,result.stdout.splitlines())
+    home = Path(scratch)/'home'
+    config = home/'config'
+    config.mkdir(parents=True)
+    (config/'user-dirs.dirs').write_text('XDG_DOCUMENTS_DIR="$HOME/Mis documentos"\n')
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config))
+    result=subprocess.run([str(binary),str(font)],cwd=root,env=env,text=True,stdout=subprocess.PIPE,check=True)
+    pdf,directory,preview=map(Path,result.stdout.splitlines())
+    exports = home/'Mis documentos/Ziran/Print'
+    assert set(exports.iterdir()) == {pdf, directory}
+    assert re.fullmatch(r'ziran-book-[A-Za-z0-9]{6}\.pdf', pdf.name)
+    assert re.fullmatch(r'ziran-print-[A-Za-z0-9]{6}', directory.name)
+    copy = directory/'part_1/01_cover.pdf'
+    assert copy.read_bytes() == pdf.read_bytes()
+    for item in (exports, directory, copy.parent, copy, pdf):
+        assert item.stat().st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
     try:
         text=subprocess.check_output(['pdftotext',str(pdf),'-'],text=True)
         for word in ['Garden','2026-12-16','Notes','Tasks','Water','the','vegetable','garden','carefully','Plant','café','Bring','seeds','Morning','river','breakfast']: assert word in text, (word,text)

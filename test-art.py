@@ -4,7 +4,7 @@ Optionally compare against a prior book.c with --baseline /outside/repo/book.c.
 No printer, Android device, display capture or input automation is used.
 """
 from pathlib import Path
-import argparse, json, re, shlex, subprocess, tempfile
+import argparse, json, os, re, shlex, subprocess, tempfile
 from PIL import Image, ImageChops
 
 root = Path(__file__).resolve().parents[2]
@@ -17,6 +17,11 @@ flags = shlex.split(subprocess.check_output(['pkg-config', '--cflags', '--libs',
 font = root.parent/'waozi/printing/print-font.bin'
 with tempfile.TemporaryDirectory(prefix='print-art-') as scratch:
     scratch = Path(scratch)
+    home = scratch/'home'
+    config = home/'.config'
+    config.mkdir(parents=True)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config))
+    exports = home/'Documents/Ziran/Print'
     binaries = []
     for i, book in enumerate([root/'modules/print/book.c'] + ([args.baseline] if args.baseline else [])):
         binary = scratch/f'check-{i}'
@@ -53,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='print-art-') as scratch:
                     if layout is None and i > 0:
                         continue
                     png = scratch/f'preview-{i}.png'
-                    reply = json.loads(subprocess.check_output([str(binary), str(font), str(scratch/'wide.png'), str(scratch/'tall.png'), str(path), str(png)], text=True))
+                    reply = json.loads(subprocess.check_output([str(binary), str(font), str(scratch/'wide.png'), str(scratch/'tall.png'), str(path), str(png)], env=env, text=True))
                     if preview:
                         assert 'image' in reply, reply
                         image = Image.open(png).convert('RGB'); image.load()
@@ -61,6 +66,8 @@ with tempfile.TemporaryDirectory(prefix='print-art-') as scratch:
                         assert sum(1 for px in image.get_flattened_data() if px[0]>180 and px[1]<100 and px[2]<100)>500, 'Missing preview illustration'
                         continue
                     pdf = Path(reply['path'])
+                    if i == 0:
+                        assert pdf.parent == exports, pdf
                     prefix = scratch/f'render-{i}'
                     subprocess.run(['pdftoppm', '-scale-to', '1024', '-png', '-singlefile', str(pdf), str(prefix)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                     image = Image.open(str(prefix)+'.png').convert('RGB'); image.load()
@@ -77,6 +84,30 @@ with tempfile.TemporaryDirectory(prefix='print-art-') as scratch:
     request['layout'] = {'paper': 'A5'}
     request['preview'] = False
     path.write_text(json.dumps(request))
-    reply = json.loads(subprocess.check_output([str(binaries[0]), str(font), str(scratch/'wide.png'), str(scratch/'tall.png'), str(path), str(scratch/'invalid.png')], text=True))
+    reply = json.loads(subprocess.check_output([str(binaries[0]), str(font), str(scratch/'wide.png'), str(scratch/'tall.png'), str(path), str(scratch/'invalid.png')], env=env, text=True))
     assert 'path' not in reply and 'image' not in reply, reply
+    assert not list(exports.iterdir()), 'Failed render or preview left files'
+    request['pages'] = [pages[0]] * 365
+    path.write_text(json.dumps(request))
+    def export():
+        return json.loads(subprocess.check_output(
+            [binaries[0], font, scratch/'wide.png', scratch/'tall.png', path,
+             scratch/'preview.png'], env=env, text=True))
+    year = Path(export()['path'])
+    assert year.parent == exports and year.stat().st_mode & 0o777 == 0o600
+    info = subprocess.check_output(['pdfinfo', year], text=True)
+    assert re.search(r'^Pages:\s+365$', info, re.M), info
+    request['pages'] = [pages[1]]
+    path.write_text(json.dumps(request))
+    second = Path(export()['path'])
+    assert second != year and year.exists() and second.exists()
+    blocked = home/'blocked'
+    blocked.touch()
+    (config/'user-dirs.dirs').write_text('XDG_DOCUMENTS_DIR="$HOME/blocked"\n')
+    assert export().get('error') == 'file'
+    assert set(exports.iterdir()) == {year, second}
+    request['preview'] = True
+    path.write_text(json.dumps(request))
+    assert 'image' in export()
+    print('365-page illustrated PDF, unique exports, failed cleanup and blocked Documents passed')
     print(f'Print art: {checked} export/preview cases passed; crop, overlay, grid, poster, Unicode wrapping, bound/landscape/A5 leaves, sheet turns and missing-image rejection' + ('; baseline PDFs pixel-identical' if args.baseline else ''))

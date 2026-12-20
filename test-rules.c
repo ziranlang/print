@@ -64,10 +64,7 @@ int main(int argc, char **argv) {
   assert(fread(signature, 1, 4, copied) == 4 && !memcmp(signature, "%PDF", 4));
   fclose(copied);
   assert(access(path, R_OK) == 0);
-  unlink(target);
-  snprintf(target, sizeof target, "%s/part_1", directory);
-  rmdir(target);
-  rmdir(directory);
+  puts(directory);
   free(directory);
   zx_set(&r, item, zx_utf8(&r, "name"), zx_utf8(&r, "../escape.pdf"));
   reply = field(&r,

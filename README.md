@@ -28,9 +28,22 @@ and Unicode captions, using the supplied OpenType/TrueType font resource.
 Images keep their aspect ratio. Pages have alternating binding margins and
 continuous folios; `rightHand` starts a chapter on an odd page. Optional image
 layers use coordinates in the base illustration's pixels, and `crop` clips a
-painted caption panel from the base image. The returned temporary PDF can be
+painted caption panel from the base image. The returned PDF can be
 passed to `printPdfResult`. An unsupported host or a failed image/font export
 returns `undefined`; it never substitutes an incomplete document.
+
+## Linux exports
+
+`exportBookPdf` returns the absolute path to a new
+`<Documents>/Ziran/Print/ziran-book-XXXXXX.pdf`. `collectPrintFiles` preserves
+its inputs and returns a new `<Documents>/Ziran/Print/ziran-print-XXXXXX`
+directory containing the named copies. Each `XXXXXX` is six random characters.
+New files are private (0600) and new directories are private (0700).
+
+The native provider uses GLib's XDG Documents directory from `user-dirs.dirs`
+with `$HOME/Documents` as the default. An inaccessible destination fails the
+export. Failed renders and collections remove partial output. Previewing a side
+needs no export directory. Neither export operation submits a print job.
 
 ## Page setup and preview
 

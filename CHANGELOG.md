@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep Linux book PDFs and collected folders under Documents/Ziran/Print.
+  Give each export a unique private name and remove incomplete output on failure.
+
 - Write `body` text onto a ruled section's rows, wrapped at measured UTF-8
   boundaries, so apps can print existing entries on their own pages.
 

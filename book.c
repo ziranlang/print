@@ -12,12 +12,35 @@
 #include <avif/avif.h>
 #include <cairo-ft.h>
 #include <cairo-pdf.h>
-#include <errno.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+char *zx_print_export_template(const char *name) {
+  const char *documents = g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS);
+  const char *home = g_get_home_dir();
+  if (!documents && (!home || !g_path_is_absolute(home))) {
+    return NULL;
+  }
+  char *directory = documents
+                        ? g_build_filename(documents, "Ziran", "Print", NULL)
+                        : g_build_filename(home, "Documents", "Ziran", "Print", NULL);
+  char *path = NULL;
+  if (g_path_is_absolute(directory) && g_utf8_validate(directory, -1, NULL) &&
+      g_mkdir_with_parents(directory, 0700) == 0) {
+    path = g_build_filename(directory, name, NULL);
+  }
+  g_free(directory);
+  return path;
+}
+
+static cairo_status_t write_pdf(void *stream, const unsigned char *data,
+                                unsigned int length) {
+  return fwrite(data, 1, length, stream) == length ? CAIRO_STATUS_SUCCESS
+                                                   : CAIRO_STATUS_WRITE_ERROR;
+}
 
 static ZxValue field(ZxRuntime *r, ZxValue object, const char *key) {
   return object.type == ZX_OBJECT ? zx_get(r, object, zx_utf8(r, key)) : zx_void();
@@ -446,15 +469,24 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
     }
     return zx_utf8(r, "{\"error\":\"font\"}");
   }
-  char path[] = "/tmp/ziran-book-XXXXXX.pdf";
-  int file = layout.preview ? -1 : mkstemps(path, 4);
-  if (!layout.preview && file < 0) {
-    FT_Done_Face(face);
-    FT_Done_FreeType(library);
-    return zx_utf8(r, "{\"error\":\"file\"}");
-  }
-  if (file >= 0) {
-    close(file);
+  char *path = NULL;
+  FILE *output = NULL;
+  if (!layout.preview) {
+    path = zx_print_export_template("ziran-book-XXXXXX.pdf");
+    int file = path ? mkstemps(path, 4) : -1;
+    if (file >= 0) {
+      output = fdopen(file, "wb");
+      if (!output) {
+        close(file);
+        unlink(path);
+      }
+    }
+    if (!output) {
+      g_free(path);
+      FT_Done_Face(face);
+      FT_Done_FreeType(library);
+      return zx_utf8(r, "{\"error\":\"file\"}");
+    }
   }
   cairo_font_face_t *typeface = cairo_ft_font_face_create_for_ft_face(face, 0);
   double zoom = 1024 / fmax(layout.width, layout.height);
@@ -462,7 +494,8 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
       layout.preview ? cairo_image_surface_create(CAIRO_FORMAT_RGB24,
                                                   (int)ceil(layout.width * zoom),
                                                   (int)ceil(layout.height * zoom))
-                     : cairo_pdf_surface_create(path, layout.width, layout.height);
+                     : cairo_pdf_surface_create_for_stream(write_pdf, output,
+                                                           layout.width, layout.height);
   cairo_t *draw = cairo_create(pdf);
   cairo_set_font_face(draw, typeface);
   ZxValue title = field(r, request, "title");
@@ -548,14 +581,19 @@ ZxValue zx_print_book(ZxRuntime *r, ZxValue request) {
   cairo_font_face_destroy(typeface);
   FT_Done_Face(face);
   FT_Done_FreeType(library);
+  if (output && fclose(output) != 0) {
+    ok = 0;
+  }
   if (!ok) {
-    if (!layout.preview) {
+    if (path) {
       unlink(path);
+      g_free(path);
     }
     return zx_utf8(r, "{\"error\":\"render\"}");
   }
   ZxValue key = zx_utf8(r, layout.preview ? "image" : "path"),
           value = layout.preview ? result : zx_utf8(r, path);
+  g_free(path);
   return zx_json_stringify(r, zx_object(r, &key, &value, 1));
 #endif
 }
