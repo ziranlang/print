@@ -1,5 +1,35 @@
 # Print
 
+Use `bookletSides` to order pages for folding. It works offline and does not
+load a printer. For an eight-page booklet, the first A4 sheet has pages 8 and
+1 on its front, with 2 and 7 on its back. Print both sides at actual size,
+turn on the short edge, nest the sheets, then fold them down the middle.
+
+```ts
+import { bookletSides } from "ziran/print/booklet";
+
+const sides = bookletSides(8); // [[8, 1], [2, 7], [6, 3], [4, 5]]
+```
+
+Each pair lists the left and right pages, starting at 1. Zero marks a blank
+slot. The final folded booklet has up to three blank pages at the end. The
+planner accepts 1 to 2,048 whole pages and returns an empty list otherwise.
+
+### Prepare an existing A5 PDF
+
+For a document build, use Python 3 with `pypdf` and Node.js 22.18 or newer.
+The command calls the same TypeScript planner and places the original page
+content on landscape A4 sheets. It leaves the source alone, omits interactive
+link annotations and does not submit a print job. The optional map records
+blank slots as `null`.
+
+```sh
+python3 tools/booklet.py guide-a5.pdf guide-booklet.pdf --map sheets.json
+node --experimental-strip-types test-booklet.mjs
+```
+
+### Render and print from an app
+
 `ziran/print` re-exports the book types, `exportBookPdf` and `previewBookSide`
 from `ziran/pdf`. Import `ziran/pdf/pdf` directly for document rendering without
 printer submission, file collection or a system viewer.

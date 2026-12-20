@@ -2,8 +2,12 @@
   "format": 1,
   "name": "ziran/print",
   "license": "BSD-3-Clause",
-  "description": "Send a PDF to the system printer.",
+  "description": "Arrange folded booklets and send PDFs to the system printer.",
   "entries": {
+    "booklet": {
+      "source": "booklet.ts",
+      "kind": "library"
+    },
     "print": {
       "source": "print.ts",
       "kind": "library"

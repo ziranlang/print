@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Share one booklet page planner across portable apps and PDF builds. Fold
+  portrait A5 pages into duplex A4 sheets and inspect the optional page map.
+
 - Use `ziran/pdf` f51c55a: chapter openers whose heading and translations
   outgrow the art box scale the art down instead of failing the page.
 
