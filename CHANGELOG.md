@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use `ziran/pdf` f51c55a: chapter openers whose heading and translations
+  outgrow the art box scale the art down instead of failing the page.
+
 - Delegate book export and sheet preview to `ziran/pdf`. Keep the existing
   print functions and types, Android print dialog and Linux export paths.
 
