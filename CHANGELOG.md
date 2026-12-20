@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `--parts` to export a vector cover and paired inner fronts and backs
+  alongside the complete booklet PDF.
+
 - Share one booklet page planner across portable apps and PDF builds. Fold
   portrait A5 pages into duplex A4 sheets and inspect the optional page map.
 

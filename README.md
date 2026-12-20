@@ -24,9 +24,19 @@ link annotations and does not submit a print job. The optional map records
 blank slots as `null`.
 
 ```sh
-python3 tools/booklet.py guide-a5.pdf guide-booklet.pdf --map sheets.json
+python3 tools/booklet.py guide-a5.pdf guide-booklet.pdf --map sheets.json --parts
 node --experimental-strip-types test-booklet.mjs
+python3 test-booklet.py
 ```
+
+`--parts` keeps the complete PDF and map unchanged. It copies both sides of
+the outer sheet to `guide-booklet-cover.pdf`, then the remaining sides to
+`guide-booklet-fronts.pdf` and `guide-booklet-backs.pdf` without rasterizing.
+Page N in each stack belongs to the same sheet, ordered from outside in.
+For one sheet, only the cover is added. Move any old fronts or backs first.
+Source, map and output paths must be distinct. Apps can use
+`bookletPartIndices(sides)` for the same zero-based `cover`, `fronts` and
+`backs` selections from `bookletSides`.
 
 ### Render and print from an app
 
