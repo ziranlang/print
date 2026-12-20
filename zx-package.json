@@ -9,20 +9,16 @@
       "kind": "library"
     }
   },
-  "dependencies": {},
+  "dependencies": {
+    "ziran/pdf": "b26eeef08f6ddb9afc2dba36e0763eb967781389"
+  },
   "hosts": {
     "service": "service.json",
     "include": [
       "native.c",
-      "book.c",
-      "book.h",
       "web.js",
       "android.c",
-      "java/Print.java",
-      "rules.c",
-      "rules.h",
-      "art.c",
-      "art.h"
+      "java/Print.java"
     ],
     "link_service": true
   },

@@ -1,4 +1,4 @@
-#include "book.h"
+#include "services.h"
 #include "zx/json.h"
 #include <assert.h>
 #include <stdio.h>
@@ -11,9 +11,17 @@ static ZxValue field(ZxRuntime *r, ZxValue v, const char *k) {
   return zx_get(r, v, zx_utf8(r, k));
 }
 
+void zx_pdf_prepare(ZxRuntime *, void *);
+
+static ZxValue render(ZxRuntime *r, ZxValue request) {
+  zx_set(r, request, zx_utf8(r, "op"), zx_utf8(r, "book"));
+  return r->call_service(r, zx_utf8(r, "pdf"), zx_json_stringify(r, request));
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   ZxRuntime r = {0};
+  zx_pdf_prepare(&r, NULL);
   zx_print_prepare(&r, NULL);
   FILE *file = fopen(argv[1], "rb");
   assert(file);
@@ -38,7 +46,7 @@ int main(int argc, char **argv) {
   ZxValue request = field(&r, zx_json_parse(&r, zx_utf8(&r, json), 1), "value");
   ZxValue key = zx_utf8(&r, "__ziranResource"), value = zx_number(id);
   zx_set(&r, request, zx_utf8(&r, "font"), zx_object(&r, &key, &value, 1));
-  ZxValue reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  ZxValue reply = field(&r, zx_json_parse(&r, render(&r, request), 1), "value");
   char *path = zx_to_utf8(&r, field(&r, reply, "path"));
   assert(path && path[0] == '/');
   puts(path);
@@ -78,7 +86,7 @@ int main(int argc, char **argv) {
   zx_set(&r, request, zx_utf8(&r, "preview"), zx_boolean(1));
   ZxValue settings = field(&r, request, "layout");
   zx_set(&r, settings, zx_utf8(&r, "previewPaperColor"), zx_utf8(&r, "#ffff00"));
-  reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  reply = field(&r, zx_json_parse(&r, render(&r, request), 1), "value");
   ZxValue image = field(&r, reply, "image");
   assert(image.type == ZX_OBJECT);
   int preview = (int)field(&r, image, "__ziranResource").number;
@@ -93,7 +101,7 @@ int main(int argc, char **argv) {
   ZxValue pages = field(&r, request, "pages"),
           rules = field(&r, pages.heap->items[0], "rules");
   zx_set(&r, rules.heap->items[0], zx_utf8(&r, "lines"), zx_number(1e20));
-  reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  reply = field(&r, zx_json_parse(&r, render(&r, request), 1), "value");
   assert(field(&r, reply, "error").type == ZX_STRING);
   zx_set(&r, rules.heap->items[0], zx_utf8(&r, "lines"), zx_number(20));
   ZxValue tasks = field(&r, rules.heap->items[0], "tasks");
@@ -101,12 +109,12 @@ int main(int argc, char **argv) {
   memset(long_task, 'W', sizeof long_task - 1);
   long_task[sizeof long_task - 1] = 0;
   zx_set(&r, tasks.heap->items[0], zx_utf8(&r, "text"), zx_utf8(&r, long_task));
-  reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  reply = field(&r, zx_json_parse(&r, render(&r, request), 1), "value");
   assert(field(&r, reply, "error").type == ZX_STRING);
   zx_set(&r, tasks.heap->items[0], zx_utf8(&r, "text"), zx_utf8(&r, "Read"));
   zx_set(&r, tasks.heap->items[1], zx_utf8(&r, "text"), zx_utf8(&r, "Walk"));
   zx_set(&r, rules.heap->items[0], zx_utf8(&r, "notesLabel"), zx_utf8(&r, long_task));
-  reply = field(&r, zx_json_parse(&r, zx_print_book(&r, request), 1), "value");
+  reply = field(&r, zx_json_parse(&r, render(&r, request), 1), "value");
   assert(field(&r, reply, "error").type == ZX_STRING);
   zx_dispose(&r);
   return 0;

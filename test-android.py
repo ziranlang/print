@@ -11,9 +11,9 @@ ndk = sdk/'ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin'
 with tempfile.TemporaryDirectory(prefix='print-android-') as scratch:
     scratch = Path(scratch)
     for abi, compiler in [('arm64-v8a', 'aarch64-linux-android21-clang'), ('armeabi-v7a', 'armv7a-linux-androideabi21-clang')]:
-        for name in ['android', 'rules', 'art']:
+        for name in ['android']:
             subprocess.run([str(ndk/compiler), '-std=c99', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror', '-Isrc', '-Imodules/host', '-c', f'modules/print/{name}.c', '-o', str(scratch/f'{abi}-{name}.o')], cwd=root, check=True)
-        print(f'{abi}: C99 print provider, rules and illustration core objects passed')
+        print(f'{abi}: C99 print provider objects passed')
     classes = scratch/'classes'; classes.mkdir()
-    subprocess.run(['javac', '-Xlint:all', '-Werror', '-cp', str(sdk/'platforms/android-35/android.jar'), '-d', str(classes), 'modules/print/java/Print.java'], cwd=root, check=True)
-    print('Android Java: supplied-font painter, bitmap codec bridge and PDF provider compiled')
+    subprocess.run(['javac', '-Xlint:all', '-Werror', '-cp', str(sdk/'platforms/android-35/android.jar'), '-d', str(classes), 'android/java/com/ziran/app/MainThread.java', 'android/java/com/ziran/app/ZxRuntimeThread.java', 'modules/print/java/Print.java'], cwd=root, check=True)
+    print('Android Java: print bridge and content provider compiled')

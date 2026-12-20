@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Delegate book export and sheet preview to `ziran/pdf`. Keep the existing
+  print functions and types, Android print dialog and Linux export paths.
+
 - Keep Linux book PDFs and collected folders under Documents/Ziran/Print.
   Give each export a unique private name and remove incomplete output on failure.
 

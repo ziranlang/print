@@ -25,6 +25,6 @@ that needs more rows than `lines` fails export; split long text across
 sections.
 
 Run `python3 modules/print/test-rules.py` from the SDK root to check actual
-PDF text, dimensions, preview, invalid bounds and ruling. It uses the existing
-Printing font resource and requires Cairo, FreeType, GdkPixbuf, AVIF, Poppler
+PDF text, dimensions, preview, invalid bounds and ruling. It uses the system
+DejaVu Sans test font and requires Cairo, FreeType, GdkPixbuf, AVIF, Poppler
 and Pillow. This check covers the native renderer; Android checks are separate.

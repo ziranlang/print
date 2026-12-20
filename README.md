@@ -1,5 +1,9 @@
 # Print
 
+`ziran/print` re-exports the book types, `exportBookPdf` and `previewBookSide`
+from `ziran/pdf`. Import `ziran/pdf/pdf` directly for document rendering without
+printer submission, file collection or a system viewer.
+
 Printing. `printPdf(path, title)` sends a PDF the app
 made to the system's default printer and returns whether the printer system
 accepted the job:
@@ -97,6 +101,6 @@ their originals. Names are relative PDF paths; `openPrintPdf` uses the platform
 viewer. Android PDF opening requires the module's declared `PdfProvider` in
 the generated application manifest.
 
-Run `python3 modules/print/test-art.py` from the SDK checkout for headless
+Run `python3 modules/pdf/test-art.py` from the SDK checkout for headless
 illustration PDF and preview regression fixtures. `--baseline PATH` additionally
 compares rendered PDF pixels against a prior `book.c` outside the repository.

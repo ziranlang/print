@@ -7,7 +7,7 @@
 extern int zx_print_preview(const char *path, const char *title);
 #else
 #include "services.h"
-#include <glib.h>
+#include "../pdf/export.h"
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
@@ -21,8 +21,6 @@ extern char **environ;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include "book.h"
 
 /*
  * Printing: sends a PDF the app made to the system's
@@ -169,7 +167,7 @@ static ZxValue collect(ZxRuntime *r, ZxValue request) {
   if (files.type != ZX_ARRAY || !files.heap->length || files.heap->length > 2048) {
     return zx_utf8(r, "{\"error\":\"files\"}");
   }
-  char *directory = zx_print_export_template("ziran-print-XXXXXX");
+  char *directory = zx_pdf_export_template("ziran-print-XXXXXX");
   if (!directory || !mkdtemp(directory)) {
     g_free(directory);
     return zx_utf8(r, "{\"error\":\"directory\"}");
@@ -250,10 +248,6 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
     return open_pdf(runtime, request);
   }
 #endif
-  if (op.type == ZX_STRING && op.heap->length == 4 && op.heap->text[0] == 'b' &&
-      op.heap->text[1] == 'o' && op.heap->text[2] == 'o' && op.heap->text[3] == 'k') {
-    return zx_print_book(runtime, request);
-  }
   static const char name[] = "print";
   int known = op.type == ZX_STRING && op.heap->length == sizeof name - 1;
   for (size_t i = 0; known && i < sizeof name - 1; i++) {

@@ -2,34 +2,22 @@
   "prepare": "zx_print_prepare",
   "native": {
     "sources": [
-      "native.c",
-      "book.c",
-      "rules.c",
-      "art.c"
+      "native.c"
     ],
     "packages": [
-      "cairo-pdf",
-      "cairo-ft",
-      "freetype2",
-      "gdk-pixbuf-2.0",
-      "libavif"
+      "glib-2.0"
     ]
   },
   "web": {
     "sources": [
-      "native.c",
-      "book.c",
-      "rules.c",
-      "art.c"
+      "native.c"
     ],
     "adapter": "web.js",
     "register": "zx_print_prepare"
   },
   "android": {
     "sources": [
-      "android.c",
-      "rules.c",
-      "art.c"
+      "android.c"
     ],
     "java": [
       "java/Print.java"
