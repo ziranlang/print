@@ -1,4 +1,4 @@
-#include "zx/json.h"
+#include "../json/host.h"
 #include "zx/runtime.h"
 
 #ifdef __EMSCRIPTEN__
@@ -162,6 +162,16 @@ static int copy_pdf(const char *source, char *target) {
   return ok;
 }
 
+/* Replies are raw JSON data. A value with no RFC 8259 form is a defect in
+ * this provider: fail with its name instead of dropping it. */
+static ZxValue print_wire(ZxRuntime *r, ZxValue data) {
+  ZiranJsonHostResult written = ziran_json_host_write(r, data);
+  if (written.error) {
+    zx_error("print JSON data: %s", written.error);
+  }
+  return written.value;
+}
+
 static ZxValue collect(ZxRuntime *r, ZxValue request) {
   ZxValue files = field(r, request, "files");
   if (files.type != ZX_ARRAY || !files.heap->length || files.heap->length > 2048) {
@@ -216,7 +226,7 @@ static ZxValue collect(ZxRuntime *r, ZxValue request) {
   }
   ZxValue k = zx_utf8(r, "path"), v = zx_utf8(r, directory);
   g_free(directory);
-  return zx_json_stringify(r, zx_object(r, &k, &v, 1));
+  return print_wire(r, zx_object(r, &k, &v, 1));
 }
 
 static ZxValue open_pdf(ZxRuntime *r, ZxValue request) {
@@ -238,7 +248,7 @@ static ZxValue open_pdf(ZxRuntime *r, ZxValue request) {
 #endif
 static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
   (void)state;
-  ZxValue request = field(runtime, zx_json_parse(runtime, input, 1), "value");
+  ZxValue request = ziran_json_host_read(runtime, input).value;
   ZxValue op = field(runtime, request, "op");
 #ifndef __EMSCRIPTEN__
   if (equal(op, "collect")) {
