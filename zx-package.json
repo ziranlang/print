@@ -14,8 +14,8 @@
     }
   },
   "dependencies": {
-    "ziran/pdf": "f3053e54e05547b39cc7150d8620ccad18936976",
-    "ziran/json": "0890d78c32989858f2f476e1795db29efd615ce8"
+    "ziran/pdf": "cbb3aa8f92e195d1df75b5672f2917a5ee3a24cf",
+    "ziran/json": "5bcc6de15c6584f4f6bb1be9dc69ddaa1478a063"
   },
   "hosts": {
     "service": "service.json",
