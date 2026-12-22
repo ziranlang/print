@@ -13,7 +13,7 @@ default and can be configured with `BookLayout.moonSouthern`.
 `tasks` contains `{text, checked}` rows with 3 mm checkboxes. Use
 `columns: "notes_tasks"`, `notesShare` (clamped to 0.2–0.8), `notesLabel` and
 `tasksLabel` for split columns. `spacing` limits row pitch in mm. A section
-must fit the leaf; more than 64 sections or 1000 lines/tasks fails export.
+must fit the leaf; more than 256 sections or 1000 lines/tasks fails export.
 Task names and notes wrap at measured UTF-8 boundaries within their row,
 using 3.3–2.4 mm text. Content that cannot fit fails export explicitly;
 task text and column labels are never silently truncated. Increase the row
