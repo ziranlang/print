@@ -97,7 +97,8 @@ Set `booklet` with `paper: "A5"` for two upright A5 pages on each landscape A4
 side with a dashed center line. In this mode `turns` rotates the complete sheet
 clockwise by zero to three quarter turns, preserving the typesetting and artwork.
 `staples` adds two small crosses and fold ticks along the center, and
-`foldLine: false` leaves out the dashed line. For a chapter
+`foldLine: false` leaves out the dashed line. `stapleLines` marks the staples on
+a cover with two short grey lines that a 12 mm staple hides. For a chapter
 opener, set `rightHand` and put the title on the first line of `caption`. The
 PDF outline links that title to the physical sheet containing the chapter.
 For illustrated booklets, put each translation on its own line. The renderer
