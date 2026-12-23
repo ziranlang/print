@@ -96,7 +96,8 @@ without binding margins. `paper` selects `"A4"` or `"A5"`. For single pages, `la
 Set `booklet` with `paper: "A5"` for two upright A5 pages on each landscape A4
 side with a dashed center line. In this mode `turns` rotates the complete sheet
 clockwise by zero to three quarter turns, preserving the typesetting and artwork.
-`staples` adds two small crosses and fold ticks along the center. For a chapter
+`staples` adds two small crosses and fold ticks along the center, and
+`foldLine: false` leaves out the dashed line. For a chapter
 opener, set `rightHand` and put the title on the first line of `caption`. The
 PDF outline links that title to the physical sheet containing the chapter.
 For illustrated booklets, put each translation on its own line. The renderer
