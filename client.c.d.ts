@@ -16,3 +16,10 @@ export function print_pdf_result(
   title: string,
   layout: unknown
 ): unknown;
+
+export function print_table(
+  transport: Transport,
+  title: string,
+  lines: string[][],
+  preview: boolean
+): boolean;

@@ -1,4 +1,4 @@
-#include "../json/host.h"
+#include "table.h"
 #include "zx/runtime.h"
 
 #ifdef __EMSCRIPTEN__
@@ -246,10 +246,28 @@ static ZxValue open_pdf(ZxRuntime *r, ZxValue request) {
   return zx_utf8(r, ok ? "{\"opened\":true}" : "{\"opened\":false}");
 }
 #endif
+#ifdef __EMSCRIPTEN__
+extern int zx_print_table(const uint16_t *plan, size_t length);
+static int table_dialog(ZxRuntime *r, ZxValue plan) {
+  ZiranJsonHostResult wire = ziran_json_host_write(r, plan);
+  return !wire.error && zx_print_table(wire.value.heap->text, wire.value.heap->length);
+}
+#else
+#include "table-gtk.h"
+#endif
+
 static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
   (void)state;
+  if (input.type != ZX_STRING || input.heap->length > TABLE_LIMIT) {
+    return zx_utf8(runtime, "{\"error\":\"request\"}");
+  }
   ZxValue request = ziran_json_host_read(runtime, input).value;
   ZxValue op = field(runtime, request, "op");
+  if (equal(op, "table")) {
+    ZxValue plan = table_plan(runtime, request);
+    int opened = plan.type == ZX_OBJECT && table_dialog(runtime, plan);
+    return zx_utf8(runtime, opened ? "{\"opened\":true}" : "{\"opened\":false}");
+  }
 #ifndef __EMSCRIPTEN__
   if (equal(op, "collect")) {
     return collect(runtime, request);
@@ -331,7 +349,7 @@ static ZxValue call(ZxRuntime *runtime, void *state, ZxValue input) {
 #ifdef __EMSCRIPTEN__
 static ptrdiff_t call_web(void *state, ptrdiff_t length, const uint16_t **response) {
   ZxRuntime *runtime = state;
-  if (length < 0 || length > 32768) {
+  if (length < 0 || length > TABLE_LIMIT) {
     return -1;
   }
   uint16_t *request = malloc((length + 1) * sizeof *request);

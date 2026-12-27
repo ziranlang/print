@@ -21,6 +21,8 @@
     "service": "service.json",
     "include": [
       "native.c",
+      "table.h",
+      "table-gtk.h",
       "web.js",
       "android.c",
       "java/Print.java"

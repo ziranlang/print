@@ -38,6 +38,30 @@ Source, map and output paths must be distinct. Apps can use
 `bookletPartIndices(sides)` for the same zero-based `cover`, `fronts` and
 `backs` selections from `bookletSides`.
 
+### Preview or print a table
+
+```ts
+import { printTable } from "ziran/print/print";
+
+const opened = printTable("Stock", [["Item", "Count"], ["Pens", "12"]], true);
+```
+
+Pass `true` for the GTK preview or `false` for the GTK print dialog. Android
+and web use the system print preview for either mode. Call from a user gesture
+on web. A true result means the host accepted the request. Cancelling the dialog
+is fine. The table operation never selects a printer or submits a default job.
+
+Supply a nonempty rectangular array of display strings and a title of 1–200
+UTF-16 units without controls. The shared A4 layout repeats the title, tiles
+up to 42 rows by six columns per page, replaces line breaks with spaces and
+clips long text at cell edges. Limits are 100,000 cells, one million cell text
+units, 512 pages and 4,194,304 UTF-16 units of JSON. Invalid inputs
+return false before opening a dialog.
+
+Run `../../build/ziran-compile run test-table.ts` and `python3 test-table.py`
+from this module with the checkout's compiler and `build/libzx.a` available.
+Both checks use synthetic data and run without a printer.
+
 ### Render and print from an app
 
 `ziran/print` re-exports the book types, `exportBookPdf` and `previewBookSide`

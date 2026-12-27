@@ -11,7 +11,13 @@ export type {
 } from "../pdf/pdf";
 export { exportBookPdf, previewBookSide } from "../pdf/pdf";
 import { service } from "ziran";
-import { print_collect, print_open, print_pdf, print_pdf_result } from "./client.c";
+import {
+  print_collect,
+  print_open,
+  print_pdf,
+  print_pdf_result,
+  print_table
+} from "./client.c";
 
 /*
  * Printing: sends a PDF the app made (an absolute path ending in .pdf) to
@@ -51,4 +57,13 @@ export function printPdfResult(
 ): "submitted" | "preview" | undefined {
   return print_pdf_result(host, path, title, undefined) as
     "submitted" | "preview" | undefined;
+}
+
+/** Open a system preview or interactive print dialog for visible cell text. */
+export function printTable(
+  title: string,
+  lines: string[][],
+  preview: boolean
+): boolean {
+  return print_table(host, title, lines, preview);
 }

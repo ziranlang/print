@@ -57,3 +57,53 @@ zx_value print_pdf(zx_value transport, zx_value path, zx_value title) {
   return zxv_boolean(
       zxv_is_string(print_pdf_result(transport, path, title, zxv_undefined())));
 }
+
+zx_value print_table(zx_value transport, zx_value title, zx_value lines,
+                     zx_value preview) {
+  zx_value no = zxv_boolean(0);
+  if (!zxv_is_string(title) || zxv_length(title) < 1 || zxv_length(title) > 200 ||
+      !zxv_is_array(lines) ||
+      (!zxv_equal(preview, no) && !zxv_equal(preview, zxv_boolean(1)))) {
+    return no;
+  }
+  double rows = zxv_length(lines);
+  if (rows < 1 || rows > 100000) {
+    return no;
+  }
+  double columns = 0;
+  double units = 0;
+  for (int i = 0; i < rows; i++) {
+    zx_value row = zxv_get(lines, zxv_number(i));
+    if (!zxv_is_array(row)) {
+      return no;
+    }
+    if (!i) {
+      columns = zxv_length(row);
+    }
+    if (columns < 1 || rows * columns > 100000 || zxv_length(row) != columns) {
+      return no;
+    }
+    for (int j = 0; j < columns; j++) {
+      zx_value cell = zxv_get(row, zxv_number(j));
+      if (!zxv_is_string(cell)) {
+        return no;
+      }
+      units += zxv_length(cell);
+      if (units > 1000000) {
+        return no;
+      }
+    }
+  }
+  zx_value body = print_request("table");
+  zxv_set(body, zxv_string("title"), title);
+  zxv_set(body, zxv_string("lines"), lines);
+  zxv_set(body, zxv_string("preview"), preview);
+  zx_value reply = send_request(transport, body);
+  if (!zxv_is_string(reply)) {
+    return no;
+  }
+  zx_value result = parse_reply(reply);
+  return zxv_boolean(!zxv_equal(result, zxv_null()) &&
+                     zxv_equal(zxv_typeof(result), zxv_string("object")) &&
+                     zxv_equal(zxv_get(result, zxv_string("opened")), zxv_boolean(1)));
+}

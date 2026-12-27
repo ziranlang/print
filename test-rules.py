@@ -3,9 +3,8 @@
 from pathlib import Path
 import os, re, shlex, subprocess, tempfile
 root=Path(__file__).resolve().parents[2]
-sources=[p for m in re.finditer(r'^ZX_(?:CORE|POSIX_HOST)\s*(?::=|\+=)\s*(.+)$',(root/'Makefile').read_text(),re.M) for p in m[1].split()]
-sources += ['src/zx/execute.c','modules/host/services.c','modules/json/host.c','modules/print/native.c','modules/pdf/native.c','modules/pdf/book.c','modules/pdf/art.c','modules/pdf/rules.c','modules/print/test-rules.c']
-flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','cairo-pdf','cairo-ft','freetype2','gdk-pixbuf-2.0','libavif'],text=True))
+sources=['modules/host/services.c','modules/json/host.c','modules/print/native.c','modules/pdf/native.c','modules/pdf/reader.c','modules/pdf/book.c','modules/pdf/art.c','modules/pdf/rules.c','modules/print/test-rules.c','build/libzx.a','src/zx/context.c']
+flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','cairo-pdf','cairo-ft','freetype2','gdk-pixbuf-2.0','libavif','gtk+-3.0'],text=True))
 with tempfile.TemporaryDirectory(prefix='diary-print-rules-') as scratch:
     binary=Path(scratch)/'check'
     subprocess.run(['cc','-std=gnu11','-O1','-Isrc','-Imodules/host',*sources,*flags,'-lm','-ldl','-o',str(binary)],cwd=root,check=True)

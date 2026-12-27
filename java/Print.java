@@ -8,6 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.pdf.PdfDocument;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -50,6 +53,10 @@ public final class Print {
                 return collect(q).toString();
             if ("open".equals(q.optString("op")))
                 return open(q).toString();
+            if ("table".equals(q.optString("op"))) {
+                submit(q);
+                return "{\"opened\":true}";
+            }
             if ("print".equals(q.optString("op")))
                 return submit(q).toString();
             return "{\"error\":\"request\"}";
@@ -230,16 +237,78 @@ public final class Print {
             throw new UnsupportedOperationException();
         }
     }
+    private static void writeTable(JSONObject plan, PageRange[] ranges,
+        ParcelFileDescriptor dest, CancellationSignal cancel,
+        PrintDocumentAdapter.WriteResultCallback result) {
+        PdfDocument pdf = new PdfDocument();
+        try (FileOutputStream out = new FileOutputStream(dest.getFileDescriptor())) {
+            JSONArray pages = plan.getJSONArray("pages");
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setStrokeWidth(0.5f);
+            ArrayList<PageRange> written = new ArrayList<>();
+            for (int p = 0; p < pages.length(); p++) {
+                if (cancel.isCanceled()) {
+                    result.onWriteCancelled();
+                    return;
+                }
+                boolean selected = false;
+                for (PageRange range : ranges)
+                    selected |= range.getStart() <= p && p <= range.getEnd();
+                if (!selected)
+                    continue;
+                JSONArray boxes = pages.getJSONArray(p);
+                PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(
+                    plan.getInt("width"), plan.getInt("height"), p + 1).create());
+                try {
+                    Canvas canvas = page.getCanvas();
+                    for (int i = 0; i < boxes.length(); i += 6) {
+                        int x = boxes.getInt(i), y = boxes.getInt(i + 1);
+                        int w = boxes.getInt(i + 2), h = boxes.getInt(i + 3);
+                        if (i > 0) {
+                            paint.setStyle(Paint.Style.STROKE);
+                            paint.setColor(0xffaaaaaa);
+                            canvas.drawRect(x, y, x + w, y + h, paint);
+                        }
+                        paint.setStyle(Paint.Style.FILL);
+                        paint.setColor(0xff000000);
+                        paint.setTextSize(boxes.getInt(i + 4));
+                        canvas.save();
+                        canvas.clipRect(x + 2, y, x + w - 2, y + h);
+                        canvas.drawText(boxes.getString(i + 5), x + 3,
+                            y + 2 - paint.ascent(), paint);
+                        canvas.restore();
+                    }
+                } finally {
+                    pdf.finishPage(page);
+                }
+                written.add(new PageRange(p, p));
+            }
+            pdf.writeTo(out);
+            result.onWriteFinished(written.toArray(new PageRange[0]));
+        } catch (Exception error) {
+            result.onWriteFailed(error.getMessage());
+        } finally {
+            pdf.close();
+        }
+    }
     private JSONObject submit(JSONObject q) throws Exception {
         Activity activity = window.get();
-        File file = new File(q.getString("path"));
-        if (activity == null || !file.isAbsolute() || !file.getName().endsWith(".pdf"))
-            throw new IllegalArgumentException("path");
+        if (activity == null)
+            throw new IllegalStateException("activity");
+        final File file;
         final int count;
-        try (ParcelFileDescriptor fd =
-                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-            PdfRenderer renderer = new PdfRenderer(fd)) {
-            count = renderer.getPageCount();
+        if ("table".equals(q.optString("op"))) {
+            file = null;
+            count = q.getJSONArray("pages").length();
+        } else {
+            file = new File(q.getString("path"));
+            if (!file.isAbsolute() || !file.getName().endsWith(".pdf"))
+                throw new IllegalArgumentException("path");
+            try (ParcelFileDescriptor fd =
+                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                PdfRenderer renderer = new PdfRenderer(fd)) {
+                count = renderer.getPageCount();
+            }
         }
         String title = q.optString("title", "Document");
         AtomicReference<Exception> failure = new AtomicReference<>();
@@ -249,7 +318,7 @@ public final class Print {
                     (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
                 if (manager == null)
                     throw new IllegalStateException("print-service");
-                manager.print(title,
+                if (manager.print(title,
                     new PrintDocumentAdapter() {
                         public void onLayout(PrintAttributes old, PrintAttributes next,
                             CancellationSignal cancel, LayoutResultCallback result,
@@ -269,6 +338,10 @@ public final class Print {
                         public void onWrite(PageRange[] ranges,
                             ParcelFileDescriptor dest, CancellationSignal cancel,
                             WriteResultCallback result) {
+                            if (file == null) {
+                                writeTable(q, ranges, dest, cancel, result);
+                                return;
+                            }
                             boolean all = false;
                             for (PageRange range : ranges) {
                                 if (range.getStart() == 0
@@ -301,7 +374,8 @@ public final class Print {
                     },
                     new PrintAttributes.Builder()
                         .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                        .build());
+                        .build()) == null)
+                    throw new IllegalStateException("print-dialog");
             } catch (Exception error) {
                 failure.set(error);
             }
